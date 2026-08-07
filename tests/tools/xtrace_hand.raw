@@ -1,0 +1,11 @@
+0.001 000:<:0001: 16: Request(98): QueryExtension name='MIT-SHM'
+0.002 000:>:0001:32: Reply to QueryExtension: present=true(0x01) major-opcode=130 first-event=65 first-error=128
+0.003 000:<:0002: 16: Request(98): QueryExtension name='RENDER'
+0.004 000:>:0002:32: Reply to QueryExtension: present=true(0x01) major-opcode=138 first-event=0 first-error=140
+0.005 000:<:0003: 56: Request(72): PutImage format=ZPixmap(0x02) drawable=0x00200001 gc=0x00200002 width=4 height=2 dst-x=0 dst-y=0 left-pad=0 depth=24
+0.006 000:<:0004: 28: Request(70): PolyFillRectangle drawable=0x00200001 gc=0x00200002 rectangles={x=0 y=0 width=4 height=4},{x=8 y=8 width=4 height=4}
+0.007 000:<:0005: 28: Request(62): CopyArea src-drawable=0x00200001 dst-drawable=0x00200002 gc=0x00200003 src-x=0 src-y=0 dst-x=1 dst-y=1 width=10 height=10
+0.008 000:<:0006: 40: MIT-SHM-Request(130,3): PutImage drawable=0x00200001 gc=0x00200002 total-width=10 total-height=2 src-x=0 src-y=0 src-width=10 src-height=2 dst-x=0 dst-y=0 depth=24 format=ZPixmap(0x02) send-event=false(0x00) shmseg=0x00200004 offset=0x00000000
+0.009 000:<:0007: 36: RENDER-Request(138,8): Composite op=Over(0x03) src=0x00200001 mask=None(0x00000000) dst=0x00200002 src-x=0 src-y=0 mask-x=0 mask-y=0 dst-x=0 dst-y=0 width=10 height=10
+0.010 000:<:0008: 40: RENDER-Request(138,23): CompositeGlyphs8 op=Over(0x03) src=0x00200001 dst=0x00200002 mask-format=None(0x00000000)
+0.011 000:<:0009: 20: Request(65): PolyLine coordinate-mode=Origin(0x00) drawable=0x00200001 gc=0x00200002 points={x=0 y=0},{x=2 y=2}

@@ -1,0 +1,6 @@
+option(
+  'enable_exa',
+  type: 'boolean',
+  value: false,
+  description: 'Build EXA support (not available before Phase 4B)',
+)

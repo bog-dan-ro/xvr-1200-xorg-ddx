@@ -1,0 +1,20 @@
+# Native Blade build directories
+/build/
+/build-*/
+
+# Xorg/libtool products
+*.la
+*.lo
+*.o
+*.so
+
+# Test and profiling output belongs in the parent findings tree
+*.log
+*.out
+*.trace
+*.tsv
+
+# Editor and debug leftovers
+*~
+*.swp
+*.core
