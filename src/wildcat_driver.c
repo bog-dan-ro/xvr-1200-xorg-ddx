@@ -404,7 +404,7 @@ static Bool wildcat_pre_init(ScrnInfoPtr scrn, int flags)
 		goto fail;
 	if (scrn->depth != 24 || scrn->bitsPerPixel != 32) {
 		xf86DrvMsg(scrn->scrnIndex, X_ERROR,
-			   "only depth 24, 32bpp is supported in the stub\n");
+			   "only depth 24, 32bpp is supported\n");
 		goto fail;
 	}
 	xf86PrintDepthBpp(scrn);
@@ -450,8 +450,8 @@ static Bool wildcat_pre_init(ScrnInfoPtr scrn, int flags)
 			   wc->min_solid_pixels, wc->min_copy_pixels);
 	}
 	xf86DrvMsg(scrn->scrnIndex, X_INFO,
-		   "gated hooks: DRI3 device open, Present hardware vblank/flip, "
-		   "Composite, Xv\n");
+		   "unavailable hooks: Composite, Xv, RandR transforms, leases, "
+		   "hotplug events\n");
 
 	if (!wildcat_kms_preinit(scrn))
 		goto fail;

@@ -418,11 +418,195 @@ static Bool wildcat_crtc_init(ScrnInfoPtr scrn, uint32_t crtc_id)
 
 static Bool wildcat_resize(ScrnInfoPtr scrn, int width, int height)
 {
+	struct wildcat_screen *wc = WILDCATPTR(scrn);
+	xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(scrn);
+	ScreenPtr screen = scrn->pScreen;
+	PixmapPtr root;
+	struct wildcat_bo old_front;
+	struct wildcat_bo new_front = { .prime_fd = -1 };
+	struct wildcat_rect full;
+	int old_virtual_x;
+	int old_virtual_y;
+	int old_display_width;
+	int cpp;
+	int i;
+	int ret;
+	Bool pixmap_touched = FALSE;
+	Bool rollback_ok = TRUE;
+
 	if (width == scrn->virtualX && height == scrn->virtualY)
 		return TRUE;
-	xf86DrvMsg(scrn->scrnIndex, X_WARNING,
-		   "RandR framebuffer resize %dx%d is gated in the NoAccel stub\n",
-		   width, height);
+	if (!wc || !screen || width <= 0 || height <= 0 ||
+	    scrn->bitsPerPixel <= 0 || scrn->bitsPerPixel % 8 ||
+	    wc->front_map_count || wc->present_flip_pending) {
+		if (wc)
+			wc->resize_failures++;
+		return FALSE;
+	}
+
+	wc->resize_calls++;
+	root = screen->GetScreenPixmap(screen);
+	if (!root) {
+		wc->resize_failures++;
+		return FALSE;
+	}
+
+	/* RandR should reject these layouts first; keep the KMS boundary honest. */
+	for (i = 0; i < config->num_crtc; i++) {
+		xf86CrtcPtr crtc = config->crtc[i];
+
+		if (!crtc->enabled)
+			continue;
+		if (crtc->rotation != RR_Rotate_0 || crtc->x < 0 || crtc->y < 0 ||
+		    (int64_t)crtc->x + crtc->mode.HDisplay > width ||
+		    (int64_t)crtc->y + crtc->mode.VDisplay > height) {
+			xf86DrvMsg(scrn->scrnIndex, X_ERROR,
+				   "cannot resize framebuffer to %dx%d: CRTC %d "
+				   "mode %dx%d at %d,%d would not fit\n",
+				   width, height, i, crtc->mode.HDisplay,
+				   crtc->mode.VDisplay, crtc->x, crtc->y);
+			wc->resize_failures++;
+			return FALSE;
+		}
+	}
+
+	if (!wildcat_flush_damage(screen)) {
+		wc->resize_failures++;
+		return FALSE;
+	}
+
+	ret = wildcat_bo_create_dumb(&wc->dev, &new_front, width, height,
+				      scrn->bitsPerPixel);
+	if (!ret)
+		ret = wildcat_bo_map(&wc->dev, &new_front);
+	if (!ret)
+		ret = wildcat_bo_add_fb(&wc->dev, &new_front, scrn->depth);
+	if (ret) {
+		xf86DrvMsg(scrn->scrnIndex, X_ERROR,
+			   "cannot allocate %dx%d RandR framebuffer: %s (%d)\n",
+			   width, height, strerror(-ret), ret);
+		goto fail_new;
+	}
+
+	memset(new_front.map, 0, new_front.size);
+	cpp = scrn->bitsPerPixel / 8;
+	if (new_front.pitch % cpp) {
+		xf86DrvMsg(scrn->scrnIndex, X_ERROR,
+			   "resized framebuffer pitch %u is not %d-byte aligned\n",
+			   new_front.pitch, cpp);
+		goto fail_new;
+	}
+
+	old_front = wc->front;
+	old_virtual_x = scrn->virtualX;
+	old_virtual_y = scrn->virtualY;
+	old_display_width = scrn->displayWidth;
+	wc->front = new_front;
+	scrn->virtualX = width;
+	scrn->virtualY = height;
+	scrn->displayWidth = new_front.pitch / cpp;
+
+	/* EXA's live limits and classic framebuffer test use this same record. */
+	if (wc->exa) {
+		wc->exa->memoryBase = new_front.map;
+		wc->exa->memorySize = new_front.size;
+		wc->exa->offScreenBase = new_front.size;
+		wc->exa->maxX = new_front.width + 1;
+		wc->exa->maxY = new_front.height + 1;
+		wc->exa->maxPitchBytes = new_front.pitch;
+	}
+	pixmap_touched = TRUE;
+	if (!screen->ModifyPixmapHeader(root, width, height, scrn->depth,
+					scrn->bitsPerPixel, new_front.pitch,
+					new_front.map)) {
+		xf86DrvMsg(scrn->scrnIndex, X_ERROR,
+			   "cannot bind the root pixmap to the resized framebuffer\n");
+		goto rollback;
+	}
+	if (wc->damage)
+		DamageEmpty(wc->damage);
+	wildcat_exa_forget_hardware(wc);
+
+	if (wc->master) {
+		for (i = 0; i < config->num_crtc; i++) {
+			xf86CrtcPtr crtc = config->crtc[i];
+
+			if (crtc->enabled &&
+			    !wildcat_crtc_set_mode_major(crtc, &crtc->mode,
+							 crtc->rotation,
+							 crtc->x, crtc->y))
+				goto rollback;
+		}
+		full = (struct wildcat_rect) {
+			.x1 = 0,
+			.y1 = 0,
+			.x2 = width,
+			.y2 = height,
+		};
+		ret = wildcat_dirty_submit(&wc->dev, &wc->front, &full, 1);
+		if (ret) {
+			xf86DrvMsg(scrn->scrnIndex, X_ERROR,
+				   "cannot upload the resized framebuffer: %s (%d)\n",
+				   strerror(-ret), ret);
+			goto rollback;
+		}
+	}
+
+	wildcat_bo_destroy(&wc->dev, &old_front);
+	wc->front_map_count = 0;
+	wc->front_cpu_write = FALSE;
+	xf86DrvMsg(scrn->scrnIndex, X_INFO,
+		   "RandR framebuffer resized to %dx%d, pitch %u, fb %u\n",
+		   width, height, wc->front.pitch, wc->front.fb_id);
+	return TRUE;
+
+rollback:
+	/* Restore the software view before asking any switched CRTC to go back. */
+	wc->front = old_front;
+	scrn->virtualX = old_virtual_x;
+	scrn->virtualY = old_virtual_y;
+	scrn->displayWidth = old_display_width;
+	if (wc->exa) {
+		wc->exa->memoryBase = old_front.map;
+		wc->exa->memorySize = old_front.size;
+		wc->exa->offScreenBase = old_front.size;
+		wc->exa->maxX = old_front.width + 1;
+		wc->exa->maxY = old_front.height + 1;
+		wc->exa->maxPitchBytes = old_front.pitch;
+	}
+	if (pixmap_touched &&
+	    !screen->ModifyPixmapHeader(root, old_virtual_x, old_virtual_y,
+					scrn->depth, scrn->bitsPerPixel,
+					old_front.pitch, old_front.map)) {
+		xf86DrvMsg(scrn->scrnIndex, X_ERROR,
+			   "failed to restore the root pixmap after resize failure\n");
+		rollback_ok = FALSE;
+	}
+	if (wc->master) {
+		for (i = 0; i < config->num_crtc; i++) {
+			xf86CrtcPtr crtc = config->crtc[i];
+
+			if (crtc->enabled &&
+			    !wildcat_crtc_set_mode_major(crtc, &crtc->mode,
+							 crtc->rotation,
+							 crtc->x, crtc->y))
+				rollback_ok = FALSE;
+		}
+	}
+	if (rollback_ok)
+		wildcat_bo_destroy(&wc->dev, &new_front);
+	else
+		xf86DrvMsg(scrn->scrnIndex, X_ERROR,
+			   "resize rollback was incomplete; preserving the new BO\n");
+	wildcat_exa_forget_hardware(wc);
+	if (wc->damage)
+		DamageEmpty(wc->damage);
+	wc->resize_failures++;
+	return FALSE;
+
+fail_new:
+	wildcat_bo_destroy(&wc->dev, &new_front);
+	wc->resize_failures++;
 	return FALSE;
 }
 

@@ -165,6 +165,7 @@ static Bool wildcat_close_screen(ScreenPtr screen)
 		return TRUE;
 	wc->closing = TRUE;
 	wildcat_flush_damage(screen);
+	wildcat_present_fini(screen);
 	if (wc->damage) {
 		DamageUnregister(wc->damage);
 		DamageDestroy(wc->damage);
@@ -181,6 +182,9 @@ static Bool wildcat_close_screen(ScreenPtr screen)
 		   " failures=%" PRIu64 "\n",
 		   wc->dirty_calls, wc->dirty_rects, wc->dirty_pixels,
 		   wc->dirty_bbox_pixels, wc->dirty_failures);
+	xf86DrvMsg(scrn->scrnIndex, X_INFO,
+		   "RandR resize: calls=%" PRIu64 " failures=%" PRIu64 "\n",
+		   wc->resize_calls, wc->resize_failures);
 	xf86DrvMsg(scrn->scrnIndex, X_INFO,
 		   "EXA counters: upload=%" PRIu64 " bytes=%" PRIu64
 		   " rejected=%" PRIu64 "(front=%" PRIu64
@@ -214,10 +218,16 @@ static Bool wildcat_close_screen(ScreenPtr screen)
 		   wc->dri3_export_calls, wc->dri3_export_failures,
 		   wc->dri3_open_calls, wc->dri3_open_failures);
 	xf86DrvMsg(scrn->scrnIndex, X_INFO,
-		   "Present copy-only: flush=%" PRIu64 " failures=%" PRIu64
-		   " flip-rejections=%" PRIu64 " scanout-claims=%" PRIu64 "\n",
+		   "Present: flush=%" PRIu64 " failures=%" PRIu64
+		   " flip-rejections=%" PRIu64 " scanout-claims=%" PRIu64
+		   " vblank=%" PRIu64 "/%" PRIu64
+		   " flip=%" PRIu64 "/%" PRIu64
+		   " flip-failures=%" PRIu64 " unflip=%" PRIu64 "\n",
 		   wc->present_flush_calls, wc->present_flush_failures,
-		   wc->present_flip_rejections, wc->present_scanout_claims);
+		   wc->present_flip_rejections, wc->present_scanout_claims,
+		   wc->present_vblank_completed, wc->present_vblank_queued,
+		   wc->present_flip_completed, wc->present_flip_queued,
+		   wc->present_flip_failures, wc->present_unflip_queued);
 	xf86DrvMsg(scrn->scrnIndex, X_INFO,
 		   "Hardware cursor: load=%" PRIu64 " show=%" PRIu64
 		   " hide=%" PRIu64 " move=%" PRIu64 " failures=%" PRIu64
@@ -375,6 +385,7 @@ Bool wildcat_screen_init(ScreenPtr screen, int argc, char **argv)
 fail:
 	xf86DrvMsg(scrn->scrnIndex, X_ERROR,
 		   "ScreenInit failed: %s (%d)\n", strerror(-ret), ret);
+	wildcat_present_fini(screen);
 	wildcat_bo_destroy(&wc->dev, &wc->front);
 	return FALSE;
 }

@@ -112,7 +112,8 @@ static xcb_screen_t *connection_screen(xcb_connection_t *connection,
 
 int main(int argc, char **argv)
 {
-	const char *node = argc > 1 ? argv[1] : "/dev/dri/card0";
+	const char *node = "/dev/dri/card0";
+	int expect_open = 0;
 	struct wildcat_device source_dev = { .fd = -1 };
 	struct wildcat_device returned_dev = { .fd = -1 };
 	struct wildcat_bo source = { 0 };
@@ -130,7 +131,15 @@ int main(int argc, char **argv)
 	int source_prime_fd = -1;
 	int returned_prime_fd = -1;
 	int screen_number;
+	int i;
 	int ret = -EIO;
+
+	for (i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "--expect-open"))
+			expect_open = 1;
+		else
+			node = argv[i];
+	}
 
 	connection = xcb_connect(NULL, &screen_number);
 	if (!connection || xcb_connection_has_error(connection))
@@ -149,16 +158,29 @@ int main(int argc, char **argv)
 	free(version);
 	version = NULL;
 
-	/* Hardware device open must remain observably gated. */
+	/* Check the configured DRI3 device-open policy as well as pixmap I/O. */
 	{
 		xcb_dri3_open_reply_t *open_reply;
+		int open_fd = -1;
 
 		open_reply = xcb_dri3_open_reply(connection,
 			xcb_dri3_open(connection, screen->root, XCB_NONE), &error);
-		if (open_reply || !error) {
+		if (expect_open) {
+			if (!open_reply || error || open_reply->nfd != 1) {
+				free(open_reply);
+				goto out;
+			}
+			open_fd = xcb_dri3_open_reply_fds(connection, open_reply)[0];
+			if (open_fd < 0) {
+				free(open_reply);
+				goto out;
+			}
+			close(open_fd);
+		} else if (open_reply || !error) {
 			free(open_reply);
 			goto out;
 		}
+		free(open_reply);
 		free(error);
 		error = NULL;
 	}
@@ -301,6 +323,8 @@ out:
 			strerror(-ret), ret);
 		return EXIT_FAILURE;
 	}
-	puts("PASS: DRI3 PRIME pixmap import/export, XGetImage, display, and bidirectional coherence");
+	printf("PASS: DRI3 PRIME pixmap import/export, XGetImage, display, "
+	       "bidirectional coherence, device-open=%s\n",
+	       expect_open ? "enabled" : "gated");
 	return EXIT_SUCCESS;
 }

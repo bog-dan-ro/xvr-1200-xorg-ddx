@@ -63,6 +63,8 @@ struct wildcat_pixmap {
 
 struct wildcat_crtc {
 	uint32_t id;
+	uint32_t msc_prev;
+	uint64_t msc_high;
 	struct wildcat_bo cursor;
 	Bool cursor_loaded;
 	Bool cursor_up;
@@ -152,11 +154,24 @@ struct wildcat_screen {
 	uint64_t present_flush_calls;
 	uint64_t present_flush_failures;
 	uint64_t present_flip_rejections;
+	uint64_t present_vblank_queued;
+	uint64_t present_vblank_completed;
+	uint64_t present_flip_queued;
+	uint64_t present_flip_completed;
+	uint64_t present_flip_failures;
+	uint64_t present_unflip_queued;
+	Bool present_notify_registered;
+	Bool present_tried_queue_sequence;
+	Bool present_has_queue_sequence;
+	Bool present_flip_pending;
+	Bool present_flipped;
 	uint64_t cursor_load_calls;
 	uint64_t cursor_show_calls;
 	uint64_t cursor_hide_calls;
 	uint64_t cursor_move_calls;
 	uint64_t cursor_failures;
+	uint64_t resize_calls;
+	uint64_t resize_failures;
 	uint64_t pixmap_live;
 	uint64_t pixmap_peak;
 	uint64_t front_map_count;
@@ -232,6 +247,7 @@ void wildcat_pixmap_finish_access(PixmapPtr pixmap, int index);
 struct wildcat_bo *wildcat_pixmap_get_bo(PixmapPtr pixmap);
 Bool wildcat_dri3_init(ScreenPtr screen);
 Bool wildcat_present_init(ScreenPtr screen);
+void wildcat_present_fini(ScreenPtr screen);
 Bool wildcat_cursor_init(ScreenPtr screen);
 void wildcat_cursor_fini(ScreenPtr screen);
 void wildcat_cursor_set_position(xf86CrtcPtr crtc, int x, int y);

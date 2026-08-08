@@ -290,8 +290,8 @@ private:
 			}
 			graphics_items_ = kGraphicsItems;
 			/* About two cells per BSP leaf for the 100K-item grid. */
-			graphics_scene_->setBspTreeDepth(17);
 			graphics_scene_->setItemIndexMethod(QGraphicsScene::BspTreeIndex);
+			graphics_scene_->setBspTreeDepth(17);
 		}
 		graphics_view_ = new QGraphicsView(graphics_scene_);
 		graphics_view_->setAlignment(Qt::AlignLeft | Qt::AlignTop);

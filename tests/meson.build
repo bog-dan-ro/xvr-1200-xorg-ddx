@@ -17,6 +17,7 @@ test('wildcat-unit-uapi', unit_uapi)
 
 x11_dep = dependency('x11')
 xext_dep = dependency('xext')
+xrandr_dep = dependency('xrandr')
 xcb_dep = dependency('xcb')
 xcb_dri3_dep = dependency('xcb-dri3')
 xcb_present_dep = dependency('xcb-present')
@@ -46,6 +47,12 @@ executable(
   'wildcat-cursor-oracle',
   'xorg/cursor_oracle.c',
   dependencies: [x11_dep, xcursor_dep],
+)
+
+executable(
+  'wildcat-randr-resize',
+  'xorg/randr_resize.c',
+  dependencies: [x11_dep, xrandr_dep],
 )
 
 qt6_widgets_dep = dependency(

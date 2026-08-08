@@ -13,6 +13,7 @@
 #define TEST_WIDTH 257
 #define TEST_HEIGHT 129
 #define EVENT_TIMEOUT_MS 5000
+#define FLIP_CYCLES 8
 
 struct completion {
 	uint64_t ust;
@@ -246,6 +247,60 @@ static int wait_events(xcb_connection_t *connection, uint8_t present_opcode,
 	return 0;
 }
 
+static int wait_idle(xcb_connection_t *connection, uint8_t present_opcode,
+		     xcb_present_event_t event_id, uint32_t serial,
+		     xcb_pixmap_t pixmap)
+{
+	int64_t deadline = monotonic_ms() + EVENT_TIMEOUT_MS;
+
+	for (;;) {
+		xcb_generic_event_t *event;
+
+		while ((event = xcb_poll_for_event(connection)) != NULL) {
+			if ((event->response_type & 0x7f) == XCB_GE_GENERIC) {
+				xcb_ge_generic_event_t *generic =
+					(xcb_ge_generic_event_t *)event;
+
+				if (generic->extension == present_opcode &&
+				    generic->event_type == XCB_PRESENT_IDLE_NOTIFY) {
+					xcb_present_idle_notify_event_t *idle =
+						(xcb_present_idle_notify_event_t *)event;
+
+					if (idle->event == event_id &&
+					    idle->serial == serial &&
+					    idle->pixmap == pixmap) {
+						free(event);
+						return 0;
+					}
+				}
+			} else if (event->response_type == 0) {
+				free(event);
+				return -EIO;
+			}
+			free(event);
+		}
+		if (xcb_connection_has_error(connection))
+			return -EIO;
+		{
+			struct pollfd descriptor = {
+				.fd = xcb_get_file_descriptor(connection),
+				.events = POLLIN,
+			};
+			int64_t now = monotonic_ms();
+			int timeout = now < deadline ? (int)(deadline - now) : 0;
+			int ret;
+
+			if (timeout <= 0)
+				return -ETIMEDOUT;
+			ret = poll(&descriptor, 1, timeout);
+			if (ret < 0 && errno == EINTR)
+				continue;
+			if (ret <= 0)
+				return ret == 0 ? -ETIMEDOUT : -errno;
+		}
+	}
+}
+
 static int notify_msc(xcb_connection_t *connection, uint8_t present_opcode,
 		      xcb_present_event_t event_id, xcb_window_t window,
 		      uint32_t serial, uint64_t target_msc,
@@ -268,19 +323,21 @@ static int notify_msc(xcb_connection_t *connection, uint8_t present_opcode,
 static int present_pixmap(xcb_connection_t *connection, uint8_t present_opcode,
 			  xcb_present_event_t event_id, xcb_window_t window,
 			  xcb_pixmap_t pixmap, uint32_t serial,
-			  struct completion *completion)
+			  uint64_t target_msc, uint8_t expected_mode,
+			  int need_idle, struct completion *completion)
 {
 	int ret = request_ok(connection,
 		xcb_present_pixmap_checked(connection, window, pixmap, serial,
 			XCB_NONE, XCB_NONE, 0, 0, XCB_NONE, XCB_NONE, XCB_NONE,
-			XCB_PRESENT_OPTION_NONE, 0, 0, 0, 0, NULL),
+			XCB_PRESENT_OPTION_NONE, target_msc, 0, 0, 0, NULL),
 		"PresentPixmap");
 
 	if (ret)
 		return ret;
 	ret = wait_events(connection, present_opcode, event_id, serial,
-		XCB_PRESENT_COMPLETE_KIND_PIXMAP, pixmap, 1, completion);
-	if (!ret && completion->mode != XCB_PRESENT_COMPLETE_MODE_COPY)
+		XCB_PRESENT_COMPLETE_KIND_PIXMAP, pixmap, need_idle,
+		completion);
+	if (!ret && completion->mode != expected_mode)
 		return -EIO;
 	return ret;
 }
@@ -331,7 +388,11 @@ int main(void)
 	uint32_t configure[4];
 	uint8_t present_opcode;
 	uint32_t serial = 1;
+	uint32_t flip_serial;
+	uint64_t initial_msc = 0;
+	uint64_t scheduled_msc = 0;
 	int screen_number;
+	int flip_cycle;
 	int ret = -EIO;
 
 	connection = xcb_connect(NULL, &screen_number);
@@ -385,8 +446,10 @@ int main(void)
 		serial++, current.msc + 2, &future);
 	if (ret || future.msc < current.msc + 2 || future.ust < current.ust)
 		goto out;
+	initial_msc = current.msc;
+	scheduled_msc = future.msc;
 
-	/* Fullscreen, exact-size, no-copy-option candidate must still copy. */
+	/* Fullscreen driver pixmaps must use the synchronous KMS flip path. */
 	pixmap = xcb_generate_id(connection);
 	xcb_create_pixmap(connection, screen->root_depth, pixmap, screen->root,
 		screen->width_in_pixels, screen->height_in_pixels);
@@ -394,8 +457,10 @@ int main(void)
 		screen->height_in_pixels, 0x0013579bU);
 	if (ret)
 		goto out;
+	flip_serial = serial++;
 	ret = present_pixmap(connection, present_opcode, event_id, window,
-		pixmap, serial++, &complete);
+		pixmap, flip_serial, future.msc + 2,
+		XCB_PRESENT_COMPLETE_MODE_FLIP, 0, &complete);
 	if (ret || check_pixel(connection, window,
 			screen->width_in_pixels / 2,
 			screen->height_in_pixels / 2, 0x0013579bU))
@@ -410,6 +475,49 @@ int main(void)
 		XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, configure);
 	if (roundtrip(connection))
 		goto out;
+	ret = wait_idle(connection, present_opcode, event_id, flip_serial,
+		pixmap);
+	if (ret)
+		goto out;
+
+	/* Repeat flip/unflip to cover framebuffer and pixmap ownership changes. */
+	for (flip_cycle = 1; flip_cycle < FLIP_CYCLES; flip_cycle++) {
+		configure[0] = 0;
+		configure[1] = 0;
+		configure[2] = screen->width_in_pixels;
+		configure[3] = screen->height_in_pixels;
+		xcb_configure_window(connection, window,
+			XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+			XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
+			configure);
+		if (roundtrip(connection))
+			goto out;
+		ret = notify_msc(connection, present_opcode, event_id, window,
+			serial++, 0, &current);
+		if (ret)
+			goto out;
+		flip_serial = serial++;
+		ret = present_pixmap(connection, present_opcode, event_id, window,
+			pixmap, flip_serial, current.msc + 2,
+			XCB_PRESENT_COMPLETE_MODE_FLIP, 0, &complete);
+		if (ret)
+			goto out;
+
+		configure[0] = 40;
+		configure[1] = 40;
+		configure[2] = TEST_WIDTH;
+		configure[3] = TEST_HEIGHT;
+		xcb_configure_window(connection, window,
+			XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+			XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
+			configure);
+		if (roundtrip(connection))
+			goto out;
+		ret = wait_idle(connection, present_opcode, event_id, flip_serial,
+			pixmap);
+		if (ret)
+			goto out;
+	}
 	resize_pixmap = xcb_generate_id(connection);
 	xcb_create_pixmap(connection, screen->root_depth, resize_pixmap,
 		screen->root, TEST_WIDTH, TEST_HEIGHT);
@@ -418,7 +526,8 @@ int main(void)
 	if (ret)
 		goto out;
 	ret = present_pixmap(connection, present_opcode, event_id, window,
-		resize_pixmap, serial++, &complete);
+		resize_pixmap, serial++, 0, XCB_PRESENT_COMPLETE_MODE_COPY, 1,
+		&complete);
 	if (ret || check_pattern(connection, window, TEST_WIDTH, TEST_HEIGHT,
 			0x00123456U))
 		goto out;
@@ -440,7 +549,8 @@ int main(void)
 	if (ret)
 		goto out;
 	ret = present_pixmap(connection, present_opcode, event_id, window,
-		occluded_pixmap, serial++, &complete);
+		occluded_pixmap, serial++, 0, XCB_PRESENT_COMPLETE_MODE_COPY, 1,
+		&complete);
 	if (ret)
 		goto out;
 	xcb_destroy_window(connection, cover);
@@ -454,7 +564,8 @@ int main(void)
 	if (ret || roundtrip(connection))
 		goto out;
 	ret = present_pixmap(connection, present_opcode, event_id, window,
-		resize_pixmap, serial++, &complete);
+		resize_pixmap, serial++, 0, XCB_PRESENT_COMPLETE_MODE_COPY, 1,
+		&complete);
 	if (ret || check_pattern(connection, window, TEST_WIDTH, TEST_HEIGHT,
 			0x00123456U))
 		goto out;
@@ -478,13 +589,16 @@ out:
 		xcb_disconnect(connection);
 	}
 	if (ret) {
-		fprintf(stderr, "Present copy-only test failed: %s (%d)\n",
+		fprintf(stderr, "Present vblank/flip test failed: %s (%d)\n",
 			strerror(-ret), ret);
 		return EXIT_FAILURE;
 	}
-	printf("PASS: Present copy-only, capability=0, flip rejected, "
-	       "MSC=%llu->%llu, resize/occlusion/client-exit coherent\n",
-	       (unsigned long long)current.msc,
-	       (unsigned long long)future.msc);
+	printf("PASS: hardware Present, capability=0, %d fullscreen "
+	       "flip/unflip cycles, "
+	       "MSC=%llu->%llu, resize/occlusion/client-exit copy fallback "
+	       "coherent\n",
+	       FLIP_CYCLES,
+	       (unsigned long long)initial_msc,
+	       (unsigned long long)scheduled_msc);
 	return EXIT_SUCCESS;
 }

@@ -5,7 +5,7 @@ Section "ServerFlags"
 EndSection
 
 Section "Device"
-	Identifier "Wildcat EXA copy-only Present release"
+	Identifier "Wildcat EXA hardware Present release"
 	Driver "wildcat"
 	BusID "PCI:0@3:2:0"
 	Option "kmsdev" "/dev/dri/card0"
@@ -14,8 +14,9 @@ Section "Device"
 	Option "AccelUpload" "false"
 	Option "AccelSolid" "false"
 	Option "AccelCopy" "false"
-	Option "DriverPixmaps" "false"
-	Option "DRI3Pixmaps" "false"
+	Option "DriverPixmaps" "true"
+	Option "DRI3Pixmaps" "true"
+	Option "DRI3Open" "true"
 	Option "Present" "true"
 EndSection
 
@@ -26,7 +27,7 @@ EndSection
 
 Section "Screen"
 	Identifier "WildcatScreen"
-	Device "Wildcat EXA copy-only Present release"
+	Device "Wildcat EXA hardware Present release"
 	Monitor "WildcatMonitor"
 	DefaultDepth 24
 	SubSection "Display"
