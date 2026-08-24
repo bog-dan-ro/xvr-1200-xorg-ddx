@@ -29,4 +29,21 @@ struct drm_wildcat_2d {
 #define DRM_IOCTL_WILDCAT_2D \
 	DRM_IOW(DRM_COMMAND_BASE + DRM_WILDCAT_2D, struct drm_wildcat_2d)
 
+struct drm_wildcat_2d_upload {
+	__u32 handle;
+	__u32 flags;
+	__u32 dst_x;
+	__u32 dst_y;
+	__u32 w;
+	__u32 h;
+	__u32 src_pitch;
+	__u32 pad;
+	__u64 pixels;
+};
+
+#define DRM_WILDCAT_2D_UPLOAD	0x09
+#define DRM_IOCTL_WILDCAT_2D_UPLOAD \
+	DRM_IOW(DRM_COMMAND_BASE + DRM_WILDCAT_2D_UPLOAD, \
+		struct drm_wildcat_2d_upload)
+
 #endif

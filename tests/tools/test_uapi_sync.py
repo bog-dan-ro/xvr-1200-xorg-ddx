@@ -33,16 +33,17 @@ def main() -> int:
         raise SystemExit("usage: test_uapi_sync.py userspace.h kernel.h")
     userspace = pathlib.Path(sys.argv[1]).read_text()
     kernel = pathlib.Path(sys.argv[2]).read_text()
-    name = "drm_wildcat_2d"
-    if struct_fields(userspace, name) != struct_fields(kernel, name):
-        raise AssertionError(
-            f"{name} differs:\nuserspace={struct_fields(userspace, name)}"
-            f"\nkernel={struct_fields(kernel, name)}"
-        )
+    for name in ("drm_wildcat_2d", "drm_wildcat_2d_upload"):
+        if struct_fields(userspace, name) != struct_fields(kernel, name):
+            raise AssertionError(
+                f"{name} differs:\nuserspace={struct_fields(userspace, name)}"
+                f"\nkernel={struct_fields(kernel, name)}"
+            )
     for define in (
         "DRM_WILDCAT_2D_FILL",
         "DRM_WILDCAT_2D_COPY",
         "DRM_WILDCAT_2D",
+        "DRM_WILDCAT_2D_UPLOAD",
     ):
         if numeric_define(userspace, define) != numeric_define(kernel, define):
             raise AssertionError(f"{define} differs")

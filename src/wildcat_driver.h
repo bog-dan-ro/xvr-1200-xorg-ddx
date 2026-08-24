@@ -132,6 +132,12 @@ struct wildcat_screen {
 	uint64_t upload_rejected_bounds;
 	uint64_t upload_bytes;
 	uint64_t upload_buckets[WILDCAT_SIZE_BUCKETS];
+	Bool upload_hw_disabled;
+	uint64_t upload_hw_calls;
+	uint64_t upload_sw_calls;
+	uint64_t upload_failures;
+	uint64_t upload_timeouts;
+	int upload_disable_errno;
 	uint64_t download_calls;
 	uint64_t prepare_access_calls;
 	uint64_t finish_access_calls;

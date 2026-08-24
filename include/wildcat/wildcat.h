@@ -66,6 +66,9 @@ int wildcat_2d_fill(struct wildcat_device *dev, const struct wildcat_bo *bo,
 int wildcat_2d_copy(struct wildcat_device *dev, const struct wildcat_bo *bo,
 		    const struct wildcat_rect *destination,
 		    uint32_t source_x, uint32_t source_y);
+int wildcat_2d_upload(struct wildcat_device *dev, const struct wildcat_bo *bo,
+		      const struct wildcat_rect *destination,
+		      const void *pixels, uint32_t source_pitch);
 
 uint32_t wildcat_format_host_xrgb8888(void);
 uint32_t wildcat_format_host_argb8888(void);

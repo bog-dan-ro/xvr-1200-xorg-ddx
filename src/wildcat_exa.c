@@ -358,8 +358,11 @@ static Bool wildcat_exa_upload(PixmapPtr pixmap, int x, int y,
 {
 	struct wildcat_screen *wc =
 		WILDCATPTR(xf86ScreenToScrn(pixmap->drawable.pScreen));
+	ScreenPtr screen = pixmap->drawable.pScreen;
 	struct wildcat_rect rect;
 	uint8_t *destination;
+	uint64_t pixels;
+	int ret;
 	int row;
 
 	if (!wc->accel_upload) {
@@ -386,15 +389,53 @@ static Bool wildcat_exa_upload(PixmapPtr pixmap, int x, int y,
 		wc->upload_rejected_bounds++;
 		return FALSE;
 	}
-	wildcat_exa_forget_hardware(wc);
+	pixels = (uint64_t)width * height;
 	destination = (uint8_t *)wc->front.map +
 		(size_t)y * wc->front.pitch + (size_t)x * 4;
+
+	/*
+	 * Flush older shadow damage first so the direct image-write cannot be
+	 * overtaken by an upload of stale rows.  Keep the shmem mirror exact in
+	 * either arm: DownloadFromScreen reads it, and it is the recovery source
+	 * if this ioctl or a later engine operation fails.
+	 */
+	if (!wc->upload_hw_disabled && wildcat_flush_damage(screen)) {
+		for (row = 0; row < height; ++row)
+			memcpy(destination + (size_t)row * wc->front.pitch,
+			       source + (size_t)row * source_pitch,
+			       (size_t)width * 4);
+		ret = wildcat_2d_upload(&wc->dev, &wc->front, &rect, source,
+					  (uint32_t)source_pitch);
+		if (!ret) {
+			wc->upload_hw_calls++;
+			wildcat_exa_record_hardware(wc, &rect);
+			goto counted;
+		}
+		wc->upload_failures++;
+		if (ret == -ETIMEDOUT)
+			wc->upload_timeouts++;
+		wc->upload_disable_errno = ret;
+		wc->upload_hw_disabled = TRUE;
+		xf86DrvMsg(wc->scrn->scrnIndex, X_ERROR,
+			   "disabling engine UploadToScreen after ioctl failure: "
+			   "%s (%d); retaining the shmem/DirtyFB fallback\n",
+			   strerror(-ret), ret);
+		wildcat_exa_forget_hardware(wc);
+		wc->upload_sw_calls++;
+		goto counted;
+	}
+
+	/* Old kernel, prior failure, or an older damage flush that must retry. */
+	wildcat_exa_forget_hardware(wc);
 	for (row = 0; row < height; ++row)
 		memcpy(destination + (size_t)row * wc->front.pitch,
 		       source + (size_t)row * source_pitch, (size_t)width * 4);
+	wc->upload_sw_calls++;
+
+counted:
 	wc->upload_calls++;
-	wc->upload_bytes += (uint64_t)width * height * 4;
-	wc->upload_buckets[wildcat_exa_size_bucket((uint64_t)width * height)]++;
+	wc->upload_bytes += pixels * 4;
+	wc->upload_buckets[wildcat_exa_size_bucket(pixels)]++;
 	return TRUE;
 }
 

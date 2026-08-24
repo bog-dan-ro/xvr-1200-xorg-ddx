@@ -156,6 +156,10 @@ run_control()
 	test ! -S /tmp/.X11-unix/X1
 	grep -q 'Server terminated successfully (0)' "$dir/Xorg.log"
 	grep -q 'failures=0' "$dir/Xorg.log"
+	if test "$name" = wildcat-exa-upload-release; then
+		grep -Eq 'EXA Upload: calls=[1-9][0-9]* hw=[1-9][0-9]* sw=[0-9]+ bytes=[1-9][0-9]* failures=0 timeouts=0 disable-errno=0' \
+			"$dir/Xorg.log"
+	fi
 	dmesg >"$dir/dmesg.after.txt"
 	diff -u "$dir/dmesg.before.txt" "$dir/dmesg.after.txt" \
 		>"$dir/dmesg.diff.txt" || true

@@ -67,3 +67,30 @@ int wildcat_2d_copy(struct wildcat_device *dev, const struct wildcat_bo *bo,
 	};
 	return drmIoctl(dev->fd, DRM_IOCTL_WILDCAT_2D, &request) ? -errno : 0;
 }
+
+int wildcat_2d_upload(struct wildcat_device *dev, const struct wildcat_bo *bo,
+		      const struct wildcat_rect *destination,
+		      const void *pixels, uint32_t source_pitch)
+{
+	struct drm_wildcat_2d_upload request;
+	uint32_t width;
+	int ret;
+
+	ret = wildcat_2d_validate(dev, bo, destination);
+	if (ret)
+		return ret;
+	width = destination->x2 - destination->x1;
+	if (!pixels || width > UINT32_MAX / 4 || source_pitch < width * 4)
+		return -EINVAL;
+	request = (struct drm_wildcat_2d_upload){
+		.handle = bo->handle,
+		.dst_x = destination->x1,
+		.dst_y = destination->y1,
+		.w = width,
+		.h = destination->y2 - destination->y1,
+		.src_pitch = source_pitch,
+		.pixels = (uintptr_t)pixels,
+	};
+	return drmIoctl(dev->fd, DRM_IOCTL_WILDCAT_2D_UPLOAD, &request) ?
+		-errno : 0;
+}

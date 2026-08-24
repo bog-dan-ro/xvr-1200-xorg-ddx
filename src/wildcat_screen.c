@@ -199,6 +199,14 @@ static Bool wildcat_close_screen(ScreenPtr screen)
 			   wc->prepare_access_calls, wc->finish_access_calls,
 			   wc->wait_marker_calls);
 	xf86DrvMsg(scrn->scrnIndex, X_INFO,
+		   "EXA Upload: calls=%" PRIu64 " hw=%" PRIu64
+		   " sw=%" PRIu64 " bytes=%" PRIu64
+		   " failures=%" PRIu64 " timeouts=%" PRIu64
+		   " disable-errno=%d\n",
+		   wc->upload_calls, wc->upload_hw_calls, wc->upload_sw_calls,
+		   wc->upload_bytes, wc->upload_failures, wc->upload_timeouts,
+		   wc->upload_disable_errno);
+	xf86DrvMsg(scrn->scrnIndex, X_INFO,
 		   "EXA pixmaps: create=%" PRIu64 " failures=%" PRIu64
 		   " destroy=%" PRIu64 " live=%" PRIu64 " peak=%" PRIu64
 		   " import=%" PRIu64 " failures=%" PRIu64
