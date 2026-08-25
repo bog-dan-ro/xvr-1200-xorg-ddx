@@ -1,6 +1,6 @@
-# xf86-video-wildcat
+# xserver-xorg-video-xvr-1200
 
-Out-of-tree Xorg DDX for 3Dlabs Wildcat 4 / Sun XVR-1200, using EXA with
+Out-of-tree Xorg DDX for Sun XVR-1200 / 3Dlabs Wildcat 4, using EXA with
 DRI3/Present on the existing Wildcat DRM/KMS uAPI.
 
 This repository will contain all DDX source, the X-independent `libwildcat`
