@@ -87,6 +87,8 @@ struct wildcat_screen {
 	Bool accel_solid;
 	Bool accel_copy;
 	Bool driver_pixmaps;
+	Bool dri2_initialized;
+	char *dri2_node;	/* primary node advertised through DRI2 */
 	Bool dri3_pixmaps;
 	Bool dri3_open;
 	char *dri3_node;	/* primary node path handed to DRI3 clients */
@@ -251,6 +253,9 @@ Bool wildcat_pixmap_set_shared(PixmapPtr pixmap, void *handle);
 Bool wildcat_pixmap_prepare_access(PixmapPtr pixmap, int index);
 void wildcat_pixmap_finish_access(PixmapPtr pixmap, int index);
 struct wildcat_bo *wildcat_pixmap_get_bo(PixmapPtr pixmap);
+char *wildcat_primary_node(int fd);
+Bool wildcat_dri2_init(ScreenPtr screen);
+void wildcat_dri2_fini(ScreenPtr screen);
 Bool wildcat_dri3_init(ScreenPtr screen);
 Bool wildcat_present_init(ScreenPtr screen);
 void wildcat_present_fini(ScreenPtr screen);

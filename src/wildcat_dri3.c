@@ -150,7 +150,7 @@ static int wildcat_dri3_fds_from_pixmap(ScreenPtr screen, PixmapPtr pixmap,
  * trusted, because the server-fd path stores the literal "server-fd" when
  * the platform device carried no path.
  */
-static char *wildcat_dri3_primary_node(int fd)
+char *wildcat_primary_node(int fd)
 {
 	drmDevicePtr device;
 	char *path = NULL;
@@ -249,7 +249,7 @@ Bool wildcat_dri3_init(ScreenPtr screen)
 	}
 #ifdef DRI3
 	if (wc->dri3_open) {
-		wc->dri3_node = wildcat_dri3_primary_node(wc->dev.fd);
+		wc->dri3_node = wildcat_primary_node(wc->dev.fd);
 		if (!wc->dri3_node)
 			xf86DrvMsg(scrn->scrnIndex, X_WARNING,
 				   "DRI3Open: no primary node for this device; "

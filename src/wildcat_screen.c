@@ -166,6 +166,7 @@ static Bool wildcat_close_screen(ScreenPtr screen)
 	wc->closing = TRUE;
 	wildcat_flush_damage(screen);
 	wildcat_present_fini(screen);
+	wildcat_dri2_fini(screen);
 	if (wc->damage) {
 		DamageUnregister(wc->damage);
 		DamageDestroy(wc->damage);
@@ -356,6 +357,8 @@ Bool wildcat_screen_init(ScreenPtr screen, int argc, char **argv)
 		goto fail;
 	if (!wildcat_exa_init(screen))
 		goto fail;
+	if (!wildcat_dri2_init(screen))
+		goto fail;
 	if (!wildcat_dri3_init(screen))
 		goto fail;
 	if (!wildcat_present_init(screen))
@@ -394,6 +397,7 @@ fail:
 	xf86DrvMsg(scrn->scrnIndex, X_ERROR,
 		   "ScreenInit failed: %s (%d)\n", strerror(-ret), ret);
 	wildcat_present_fini(screen);
+	wildcat_dri2_fini(screen);
 	wildcat_bo_destroy(&wc->dev, &wc->front);
 	return FALSE;
 }

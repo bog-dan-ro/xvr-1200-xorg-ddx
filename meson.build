@@ -56,6 +56,7 @@ shared_module(
     'src/wildcat_screen.c',
     'src/wildcat_exa.c',
     'src/wildcat_pixmap.c',
+    'src/wildcat_dri2.c',
     'src/wildcat_dri3.c',
     'src/wildcat_present.c',
     'src/wildcat_cursor.c',
