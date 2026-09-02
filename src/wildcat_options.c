@@ -4,6 +4,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+/*
+ * Defaults are the production configuration: a bare Xorg with no xorg.conf
+ * must come up with GL usable (driver pixmaps + DRI3 + DRI2 AIGLX + Present)
+ * and the hardware cursor.  The measured 2D engine hooks (Upload, Solid,
+ * Copy) stay off: findings/ddx/final_hook_order.md, every one of them lost
+ * the application gate against the cached-shmem DirtyFB path.  ScanoutDirect
+ * keeps a native fullscreen GL frame on the glass (the shadow upload of an
+ * exactly screen-sized presented window is what would wipe it).
+ */
+
 static const OptionInfoRec wildcat_options[] = {
 	{ OPTION_KMSDEV, "kmsdev", OPTV_STRING, { 0 }, FALSE },
 	{ OPTION_NO_ACCEL, "NoAccel", OPTV_BOOLEAN, { 0 }, FALSE },
@@ -38,7 +48,7 @@ Bool wildcat_options_init(ScrnInfoPtr scrn, struct wildcat_screen *wc)
 
 	xf86CollectOptions(scrn, NULL);
 	xf86ProcessOptions(scrn->scrnIndex, scrn->options, wc->options);
-	wc->no_accel = xf86ReturnOptValBool(wc->options, OPTION_NO_ACCEL, TRUE);
+	wc->no_accel = xf86ReturnOptValBool(wc->options, OPTION_NO_ACCEL, FALSE);
 	wc->debug = xf86ReturnOptValBool(wc->options, OPTION_DEBUG, FALSE);
 	wc->accel_upload =
 		xf86ReturnOptValBool(wc->options, OPTION_ACCEL_UPLOAD, FALSE);
@@ -47,17 +57,17 @@ Bool wildcat_options_init(ScrnInfoPtr scrn, struct wildcat_screen *wc)
 	wc->accel_copy =
 		xf86ReturnOptValBool(wc->options, OPTION_ACCEL_COPY, FALSE);
 	wc->driver_pixmaps =
-		xf86ReturnOptValBool(wc->options, OPTION_DRIVER_PIXMAPS, FALSE);
+		xf86ReturnOptValBool(wc->options, OPTION_DRIVER_PIXMAPS, TRUE);
 	wc->dri3_pixmaps =
-		xf86ReturnOptValBool(wc->options, OPTION_DRI3_PIXMAPS, FALSE);
+		xf86ReturnOptValBool(wc->options, OPTION_DRI3_PIXMAPS, TRUE);
 	wc->dri3_open =
-		xf86ReturnOptValBool(wc->options, OPTION_DRI3_OPEN, FALSE);
+		xf86ReturnOptValBool(wc->options, OPTION_DRI3_OPEN, TRUE);
 	wc->present =
-		xf86ReturnOptValBool(wc->options, OPTION_PRESENT, FALSE);
+		xf86ReturnOptValBool(wc->options, OPTION_PRESENT, TRUE);
 	wc->hw_cursor =
-		xf86ReturnOptValBool(wc->options, OPTION_HW_CURSOR, FALSE);
+		xf86ReturnOptValBool(wc->options, OPTION_HW_CURSOR, TRUE);
 	wc->scanout_direct =
-		xf86ReturnOptValBool(wc->options, OPTION_SCANOUT_DIRECT, FALSE);
+		xf86ReturnOptValBool(wc->options, OPTION_SCANOUT_DIRECT, TRUE);
 	wc->min_solid_pixels = WILDCAT_DEFAULT_MIN_ACCEL_PIXELS;
 	wc->min_copy_pixels = WILDCAT_DEFAULT_MIN_ACCEL_PIXELS;
 	xf86GetOptValInteger(wc->options, OPTION_MIN_SOLID_PIXELS,

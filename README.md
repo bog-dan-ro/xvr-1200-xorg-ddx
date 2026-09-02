@@ -1,4 +1,4 @@
-# xserver-xorg-video-xvr-1200
+# xorg-video-wildcat
 
 Out-of-tree Xorg DDX for Sun XVR-1200 / 3Dlabs Wildcat 4, using EXA with
 DRI3/Present on the existing Wildcat DRM/KMS uAPI.
@@ -18,12 +18,20 @@ The evidence-backed phased plan and current capability matrix are in
 Durable logs and measurement reports stay under the parent project's
 `findings/ddx/` tree.
 
-The native NoAccel KMS DDX and reusable BO/DirtyFB layer pass Gate 1.  The
-authoritative-shmem Upload, Solid, and Copy hooks remain opt-in experiments:
-all are correct and engage in native release runs, but none passes the
-application and per-bucket performance gate.  The complex Qt6 workload covers
+Defaults (no `xorg.conf` needed): Xorg autoconfiguration loads this driver
+through the installed `xorg.conf.d/10-wildcat.conf` OutputClass (it matches the
+`wildcat` DRM driver by name; Xorg's own PCI table would pick `glint`).  The
+production option set is the default: EXA driver pixmaps with DRI3 PRIME
+import/export, the authenticated primary-node DRI3 open the Wildcat submission
+ABI needs, the DRI2 AIGLX provider, hardware Present (real DRM MSC/vblank and
+synchronous full-screen flips), the 32x32 hardware cursor, and `ScanoutDirect`
+for exactly screen-sized native GL windows.  The authoritative-shmem Upload,
+Solid and Copy engine hooks remain opt-in (`Option "AccelUpload"`,
+`"AccelSolid"`, `"AccelCopy"`): all are correct, none passed the application
+performance gate against the DirtyFB path.  The complex Qt6 workload covers
 widgets and modeless dialogs, a virtual million-row table model, a real
 100,000-item `QGraphicsScene`, scrolling, resizing, and mixed interaction.
 The measured decisions, perf attribution, and accepted kernel scanout byte-
 conversion optimization are recorded in
-[`../findings/ddx/phase4_upload.md`](../findings/ddx/phase4_upload.md).
+[`../findings/ddx/phase4_upload.md`](../findings/ddx/phase4_upload.md) and
+[`../findings/ddx/final_hook_order.md`](../findings/ddx/final_hook_order.md).

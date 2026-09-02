@@ -3,7 +3,7 @@ set -eu
 
 output_dir=${1:-/root/wildcat/ddx-phase3/x11perf}
 requested_control=${2:-all}
-source_dir=/root/wildcat/xf86-video-wildcat
+source_dir=/root/wildcat/xorg-video-wildcat
 build_dir=$source_dir/build-release
 config_dir=$source_dir/tests/xorg
 release_modules=/root/wildcat/ddx-release/lib64/xorg/modules,/usr/lib64/xorg/modules

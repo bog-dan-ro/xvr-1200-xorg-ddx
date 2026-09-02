@@ -4,7 +4,7 @@ set -eu
 
 output_dir=${1:-/root/wildcat/ddx-phase4-results/upload-release}
 requested_control=${2:-all}
-source_dir=/root/wildcat/xf86-video-wildcat
+source_dir=/root/wildcat/xorg-video-wildcat
 build_dir=$source_dir/build-phase4-release
 config_dir=$source_dir/tests/xorg
 module_path=/root/wildcat/ddx-phase4-release/lib64/xorg/modules,/usr/lib64/xorg/modules

@@ -1,5 +1,5 @@
 project(
-  'xf86-video-wildcat',
+  'xorg-video-wildcat',
   ['c', 'cpp'],
   version: '0.1.0',
   meson_version: '>= 0.60',
@@ -68,6 +68,13 @@ shared_module(
   link_with: libwildcat,
   install: true,
   install_dir: join_paths(get_option('libdir'), 'xorg/modules/drivers'),
+)
+
+# Autoconfiguration: match the "wildcat" DRM driver so a config-less Xorg
+# picks this DDX instead of glint/modesetting (see conf/10-wildcat.conf).
+install_data(
+  'conf/10-wildcat.conf',
+  install_dir: join_paths(get_option('datadir'), 'X11/xorg.conf.d'),
 )
 
 subdir('tests')

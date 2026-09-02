@@ -5,9 +5,9 @@ output_dir=${1:-/root/wildcat/ddx-phase2}
 display_real=:1
 display_fake=:9
 module_path=/root/wildcat/ddx-install/lib64/xorg/modules,/usr/lib64/xorg/modules
-config=/root/wildcat/xf86-video-wildcat/tests/xorg/xorg.conf.noaccel
-workload=/root/wildcat/xf86-video-wildcat/build/tests/wildcat-qt6-workload
-parser=/root/wildcat/xf86-video-wildcat/tools/xtrace_hist.py
+config=/root/wildcat/xorg-video-wildcat/tests/xorg/xorg.conf.noaccel
+workload=/root/wildcat/xorg-video-wildcat/build/tests/wildcat-qt6-workload
+parser=/root/wildcat/xorg-video-wildcat/tools/xtrace_hist.py
 x11trace=/root/wildcat/tools/xtrace-install/bin/x11trace
 
 mkdir -p "$output_dir/raw" "$output_dir/parsed" "$output_dir/inventory"

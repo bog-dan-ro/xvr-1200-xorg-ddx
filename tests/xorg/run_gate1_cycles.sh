@@ -5,9 +5,9 @@ set -eu
 display=:1
 display_number=1
 xorg_binary=${WC_XORG_BINARY:-Xorg}
-config=${WC_GATE1_CONFIG:-/root/wildcat/xf86-video-wildcat/tests/xorg/xorg.conf.noaccel}
+config=${WC_GATE1_CONFIG:-/root/wildcat/xorg-video-wildcat/tests/xorg/xorg.conf.noaccel}
 modulepath=${WC_GATE1_MODULEPATH:-/root/wildcat/ddx-install/lib64/xorg/modules,/usr/lib64/xorg/modules}
-probe=${WC_GATE1_PROBE:-/root/wildcat/xf86-video-wildcat/build/tests/wildcat-pattern-compare}
+probe=${WC_GATE1_PROBE:-/root/wildcat/xorg-video-wildcat/build/tests/wildcat-pattern-compare}
 extra_probe=${WC_GATE1_EXTRA_PROBE:-}
 result_dir=${WC_GATE1_RESULT_DIR:-/root/wildcat/ddx-gate1}
 
