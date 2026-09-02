@@ -41,6 +41,17 @@ enum wildcat_size_bucket {
 	WILDCAT_SIZE_BUCKETS,
 };
 
+/* The upload-bucket edges wildcat_exa.c sorts a pixmap by (square pixel
+ * counts; the buckets are the driver's own statistics classes, not hardware). */
+#define WILDCAT_SIZE_TINY_MAX_PIXELS	(32 * 32)
+#define WILDCAT_SIZE_SMALL_MAX_PIXELS	(128 * 128)
+#define WILDCAT_SIZE_MEDIUM_MAX_PIXELS	(512 * 512)
+
+/* Default for MinSolidPixels / MinCopyPixels: fills and copies smaller than
+ * this stay on the CPU (wildcat_options.c). */
+#define WILDCAT_DEFAULT_MIN_ACCEL_PIXELS	65536
+
+
 enum wildcat_pixmap_authority {
 	WILDCAT_PIXMAP_AUTHORITY_NONE,
 	WILDCAT_PIXMAP_AUTHORITY_SHMEM,

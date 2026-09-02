@@ -58,8 +58,8 @@ Bool wildcat_options_init(ScrnInfoPtr scrn, struct wildcat_screen *wc)
 		xf86ReturnOptValBool(wc->options, OPTION_HW_CURSOR, FALSE);
 	wc->scanout_direct =
 		xf86ReturnOptValBool(wc->options, OPTION_SCANOUT_DIRECT, FALSE);
-	wc->min_solid_pixels = 65536;
-	wc->min_copy_pixels = 65536;
+	wc->min_solid_pixels = WILDCAT_DEFAULT_MIN_ACCEL_PIXELS;
+	wc->min_copy_pixels = WILDCAT_DEFAULT_MIN_ACCEL_PIXELS;
 	xf86GetOptValInteger(wc->options, OPTION_MIN_SOLID_PIXELS,
 			     &wc->min_solid_pixels);
 	xf86GetOptValInteger(wc->options, OPTION_MIN_COPY_PIXELS,

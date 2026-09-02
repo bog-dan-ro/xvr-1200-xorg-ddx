@@ -119,11 +119,11 @@ static Bool wildcat_exa_rect(struct wildcat_screen *wc, int x, int y,
 
 static enum wildcat_size_bucket wildcat_exa_size_bucket(uint64_t pixels)
 {
-	if (pixels <= 32 * 32)
+	if (pixels <= WILDCAT_SIZE_TINY_MAX_PIXELS)
 		return WILDCAT_SIZE_TINY;
-	if (pixels <= 128 * 128)
+	if (pixels <= WILDCAT_SIZE_SMALL_MAX_PIXELS)
 		return WILDCAT_SIZE_SMALL;
-	if (pixels <= 512 * 512)
+	if (pixels <= WILDCAT_SIZE_MEDIUM_MAX_PIXELS)
 		return WILDCAT_SIZE_MEDIUM;
 	return WILDCAT_SIZE_LARGE;
 }
