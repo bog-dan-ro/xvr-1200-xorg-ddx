@@ -8,7 +8,7 @@
  * Defaults are the production configuration: a bare Xorg with no xorg.conf
  * must come up with GL usable (driver pixmaps + DRI3 + DRI2 AIGLX + Present)
  * and the hardware cursor.  The measured 2D engine hooks (Upload, Solid,
- * Copy) stay off: findings/ddx/final_hook_order.md, every one of them lost
+ * Copy) stay off: see docs/05-2d-engine.md section 5.17 -- every one of them lost
  * the application gate against the cached-shmem DirtyFB path.  ScanoutDirect
  * keeps a native fullscreen GL frame on the glass (the shadow upload of an
  * exactly screen-sized presented window is what would wipe it).

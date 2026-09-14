@@ -105,7 +105,7 @@ struct wildcat_screen {
 	char *dri3_node;	/* primary node path handed to DRI3 clients */
 	Bool present;
 	/*
-	 * DIAGNOSTIC (see findings/phase7_dri/ioquake3_first_frame_2026-08-07.md).
+	 * DIAGNOSTIC (see docs/12-buffers-and-presentation.md section 12.10).
 	 * A native GL client under option A renders straight into the scanout,
 	 * so uploading the shadow copy of its window afterwards overwrites the
 	 * frame the engine just drew.  When this is on, a present of a window

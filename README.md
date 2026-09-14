@@ -14,9 +14,9 @@ roles are documented in Phase 2.3 of the plan; x11perf is not an application
 performance metric.
 
 The evidence-backed phased plan and current capability matrix are in
-[`../findings/exa_dri3_xorg_ddx_plan_2026-08-03.md`](../findings/exa_dri3_xorg_ddx_plan_2026-08-03.md).
+[`../docs/13-linux-reference-drivers.md`](../docs/13-linux-reference-drivers.md) section 13.7.
 Durable logs and measurement reports stay under the parent project's
-`findings/ddx/` tree.
+`docs/` tree.
 
 Defaults (no `xorg.conf` needed): Xorg autoconfiguration loads this driver
 through the installed `xorg.conf.d/10-wildcat.conf` OutputClass (it matches the
@@ -33,5 +33,4 @@ widgets and modeless dialogs, a virtual million-row table model, a real
 100,000-item `QGraphicsScene`, scrolling, resizing, and mixed interaction.
 The measured decisions, perf attribution, and accepted kernel scanout byte-
 conversion optimization are recorded in
-[`../findings/ddx/phase4_upload.md`](../findings/ddx/phase4_upload.md) and
-[`../findings/ddx/final_hook_order.md`](../findings/ddx/final_hook_order.md).
+[`../docs/05-2d-engine.md`](../docs/05-2d-engine.md) section 5.17.
