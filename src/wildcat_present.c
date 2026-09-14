@@ -317,18 +317,22 @@ static void wildcat_present_abort_vblank(RRCrtcPtr rr_crtc,
 }
 
 /*
- * Does this window cover the whole screen exactly?  That is the only shape for
- * which ScanoutDirect is meaningful: option A renders over the entire scanout
- * regardless of the drawable's size (the hardware viewport maps NDC across the
- * whole target), so a smaller window's GL output does not stay inside it and
- * claiming the screen for it would be a lie about a frame that is wrong anyway.
+ * A direct scanout claim requires a full clip and an unredirected root pixmap,
+ * at least as strict as X's own Present-flip visibility check.  Size alone
+ * admits an obscured fullscreen GL
+ * window: its direct swap then hides an X window above it and XGetImage omits
+ * the GL frame.  See docs/12-buffers-and-presentation.md section 12.10.5.
  */
 static Bool wildcat_present_window_is_scanout(ScreenPtr screen,
 					      WindowPtr window)
 {
-	return window->drawable.x == 0 && window->drawable.y == 0 &&
+	WindowPtr root = screen->root;
+
+	return root && window->drawable.x == 0 && window->drawable.y == 0 &&
 	       window->drawable.width == screen->width &&
-	       window->drawable.height == screen->height;
+	       window->drawable.height == screen->height &&
+	       RegionEqual(&window->clipList, &root->winSize) &&
+	       screen->GetWindowPixmap(window) == screen->GetScreenPixmap(screen);
 }
 
 static void wildcat_present_flush(WindowPtr window)
