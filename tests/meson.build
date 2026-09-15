@@ -44,6 +44,12 @@ executable(
 )
 
 executable(
+  'wildcat-present-request-alignment',
+  'xorg/present_request_alignment.c',
+  dependencies: [xcb_dep, xcb_present_dep],
+)
+
+executable(
   'wildcat-cursor-oracle',
   'xorg/cursor_oracle.c',
   dependencies: [x11_dep, xcursor_dep],
