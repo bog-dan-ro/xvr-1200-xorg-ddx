@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <stddef.h>
 
-#include <wildcat/wildcat_drm.h>
+#include <wildcat_drm.h>
 
 _Static_assert(DRM_WILDCAT_2D_FILL == 1, "2D FILL ABI changed");
 _Static_assert(DRM_WILDCAT_2D_COPY == 2, "2D COPY ABI changed");

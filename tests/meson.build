@@ -11,7 +11,7 @@ unit_uapi = executable(
   'wildcat-unit-uapi',
   'unit/test_uapi_layout.c',
   include_directories: inc,
-  dependencies: libdrm_dep,
+  dependencies: [libdrm_dep, xvr1200_drm_dep],
 )
 test('wildcat-unit-uapi', unit_uapi)
 
@@ -92,31 +92,8 @@ test(
   args: files('tools/test_perf_report.py'),
 )
 
-fs = import('fs')
-canonical_uapi = join_paths(
-  meson.project_source_root(),
-  '..',
-  'drm-wildcat',
-  'wildcat_drm.h',
-)
-if fs.exists(canonical_uapi)
-  test(
-    'wildcat-uapi-sync',
-    python3,
-    args: [
-      files('tools/test_uapi_sync.py'),
-      join_paths(
-        meson.project_source_root(),
-        'include',
-        'wildcat',
-        'wildcat_drm.h',
-      ),
-      canonical_uapi,
-    ],
-  )
-else
-  warning('canonical drm-wildcat UAPI unavailable; sync test not registered')
-endif
+# The UAPI header comes from xvr-1200-drm-dev now, so it cannot drift from the
+# kernel and needs no sync test.
 
 executable(
   'wildcat-mem-bench',

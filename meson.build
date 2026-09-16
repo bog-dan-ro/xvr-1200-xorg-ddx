@@ -1,7 +1,7 @@
 project(
   'xorg-video-wildcat',
   ['c', 'cpp'],
-  version: '0.1.0',
+  version: '0.1.1',
   meson_version: '>= 0.60',
   default_options: [
     'buildtype=debug',
@@ -25,6 +25,8 @@ add_project_arguments(
 xorg_dep = dependency('xorg-server', version: '>= 21.1')
 libdrm_dep = dependency('libdrm', version: '>= 2.4.89')
 pixman_dep = dependency('pixman-1')
+# The DRM interface is the kernel driver's to define; xvr-1200-drm-dev installs it.
+xvr1200_drm_dep = dependency('xvr-1200-drm', version: '>= 1.55')
 
 inc = include_directories('include', 'src')
 
@@ -38,13 +40,12 @@ libwildcat = static_library(
     'lib/wildcat_endian.c',
   ),
   include_directories: inc,
-  dependencies: libdrm_dep,
+  dependencies: [libdrm_dep, xvr1200_drm_dep],
   install: true,
 )
 
 install_headers(
   'include/wildcat/wildcat.h',
-  'include/wildcat/wildcat_drm.h',
   subdir: 'wildcat',
 )
 
@@ -64,7 +65,7 @@ shared_module(
   ),
   name_prefix: '',
   include_directories: inc,
-  dependencies: [xorg_dep, libdrm_dep, pixman_dep],
+  dependencies: [xorg_dep, libdrm_dep, pixman_dep, xvr1200_drm_dep],
   link_with: libwildcat,
   install: true,
   install_dir: join_paths(get_option('libdir'), 'xorg/modules/drivers'),

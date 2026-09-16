@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <wildcat/wildcat.h>
-#include <wildcat/wildcat_drm.h>
+#include <wildcat_drm.h>
 
 #include <errno.h>
 
