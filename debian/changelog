@@ -1,0 +1,28 @@
+xserver-xorg-video-xvr-1200 (0.1.2-1) unstable; urgency=medium
+
+  * Build from the xorg-video-wildcat git tree's debian branch; the orig
+    tarball is a git archive of it rather than a hand-assembled copy.
+  * Drop the vendored copy of wildcat_drm.h: the header comes from
+    xvr-1200-drm-dev, which is the only place the ABI is defined.
+
+ -- BogDan Vatra <bogdan@kde.org>  Wed, 16 Sep 2026 16:00:00 +0300
+
+xserver-xorg-video-xvr-1200 (0.1.1-1) unstable; urgency=medium
+
+  * Take the DRM interface header from xvr-1200-drm-dev instead of
+    carrying a copy.
+
+ -- BogDan Vatra <bogdan@kde.org>  Tue, 15 Sep 2026 15:51:59 +0300
+
+xserver-xorg-video-xvr-1200 (0.1.0-2) unstable; urgency=medium
+
+  * Take the DRM interface header from xvr-1200-drm-dev instead of
+    carrying a copy.
+
+ -- BogDan Vatra <bogdan@kde.org>  Tue, 15 Sep 2026 15:47:06 +0300
+
+xserver-xorg-video-xvr-1200 (0.1.0-1) unstable; urgency=medium
+
+  * Initial package.
+
+ -- BogDan Vatra <bogdan@kde.org>  Tue, 15 Sep 2026 14:40:14 +0300

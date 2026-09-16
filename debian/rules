@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@ --with xsf
+
+# Xorg looks for driver modules under /usr/lib/xorg, not under the multiarch
+# triplet, which is why every Debian X driver overrides libdir this way.
+override_dh_auto_configure:
+	dh_auto_configure -- --libdir=/usr/lib
+
+# Not shipped: the internal helper library and its headers.  Nothing outside
+# this driver links against it, and the DRM interface headers are the kernel
+# driver's to install (xvr-1200-drm-dev).  Single binary package, so meson
+# installs straight into debian/<package>/ and there is no debian/tmp.
+execute_after_dh_auto_install:
+	rm -f debian/$(shell dh_listpackages)/usr/lib/libwildcat.a
+	rm -rf debian/$(shell dh_listpackages)/usr/include/wildcat

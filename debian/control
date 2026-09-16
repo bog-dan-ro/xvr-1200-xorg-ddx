@@ -1,0 +1,43 @@
+Source: xserver-xorg-video-xvr-1200
+Section: x11
+Priority: optional
+Maintainer: BogDan Vatra <bogdan@kde.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ meson,
+ ninja-build,
+ pkgconf,
+ xserver-xorg-dev (>= 2:21.1),
+ libdrm-dev (>= 2.4.89),
+ xvr-1200-drm-dev (>= 1.55),
+ libpixman-1-dev,
+ libx11-dev,
+ libxcb1-dev,
+ libxcb-dri3-dev,
+ libxcb-present-dev,
+ libxcursor-dev,
+ libxext-dev,
+ libxrandr-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: xserver-xorg-video-xvr-1200
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ ${xviddriver:Depends},
+ xvr-1200-dkms
+Provides: ${xviddriver:Provides}
+Description: X.Org X server driver for the Sun XVR-1200
+ Xorg driver for the Sun XVR-1200 / XVR-600 (3Dlabs Wildcat 4): modesetting
+ through the card's KMS driver, a hardware cursor, 2D acceleration, and the
+ DRI2/DRI3/Present plumbing that lets OpenGL clients reach the hardware.
+ .
+ A configuration snippet matches the card by its DRM driver name, so a server
+ with no xorg.conf picks this driver: Xorg's built-in PCI table would otherwise
+ route every 3Dlabs device to the old glint driver, and the card is not a
+ VGA-class device.
+ .
+ The kernel side comes from xvr-1200-dkms, which this package depends on
+ because the driver cannot do anything without it.
