@@ -9,7 +9,7 @@ Build-Depends:
  pkgconf,
  xserver-xorg-dev (>= 2:21.1),
  libdrm-dev (>= 2.4.89),
- xvr-1200-drm-dev (>= 1.55),
+ xvr-1200-drm-dev (>= 1.71),
  libpixman-1-dev,
  libx11-dev,
  libxcb1-dev,
