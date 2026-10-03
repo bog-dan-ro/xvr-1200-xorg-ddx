@@ -343,7 +343,7 @@ static void wildcat_present_flush(WindowPtr window)
 
 	wc->present_flush_calls++;
 	/*
-	 * DIAGNOSTIC, off by default.  A native GL client has already drawn
+	 * ScanoutDirect (on by default).  A native GL client has already drawn
 	 * this frame straight into the scanout; the shadow copy Present just
 	 * made holds only whatever software wrote (for the wildcat Gallium
 	 * driver, the clear colour -- draws have no software fallback).
