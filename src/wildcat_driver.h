@@ -130,6 +130,7 @@ struct wildcat_screen {
 	PostValidateTreeProcPtr post_validate_tree;
 	DestroyWindowProcPtr destroy_window;
 	GetImageProcPtr get_image;
+	GetSpansProcPtr get_spans;
 	SetWindowPixmapProcPtr set_window_pixmap;
 	CreateGCProcPtr create_gc;
 	uint64_t present_scanout_claims;

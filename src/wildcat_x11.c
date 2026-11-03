@@ -237,6 +237,19 @@ static void get_image(DrawablePtr drawable, int sx, int sy, int w, int h,
 	screen->GetImage = get_image;
 }
 
+static void get_spans(DrawablePtr drawable, int width, DDXPointPtr points,
+		      int *widths, int count, char *dst)
+{
+	ScreenPtr screen = drawable->pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+
+	(void)wildcat_x11_materialize(screen, FALSE);
+	screen->GetSpans = wc->get_spans;
+	screen->GetSpans(drawable, width, points, widths, count, dst);
+	wc->get_spans = screen->GetSpans;
+	screen->GetSpans = get_spans;
+}
+
 static int delete_client(void *value, XID id)
 {
 	struct wildcat_x11_client *entry = value;
@@ -311,6 +324,8 @@ Bool wildcat_x11_init(ScreenPtr screen)
 	screen->DestroyWindow = destroy_window;
 	wc->get_image = screen->GetImage;
 	screen->GetImage = get_image;
+	wc->get_spans = screen->GetSpans;
+	screen->GetSpans = get_spans;
 	wc->set_window_pixmap = screen->SetWindowPixmap;
 	screen->SetWindowPixmap = set_window_pixmap;
 	wc->x11_initialized = TRUE;
@@ -330,6 +345,7 @@ void wildcat_x11_fini(ScreenPtr screen)
 	screen->PostValidateTree = wc->post_validate_tree;
 	screen->DestroyWindow = wc->destroy_window;
 	screen->GetImage = wc->get_image;
+	screen->GetSpans = wc->get_spans;
 	screen->SetWindowPixmap = wc->set_window_pixmap;
 	screen->CreateGC = wc->create_gc;
 	RegionUninit(&wc->native_valid);
@@ -438,10 +454,15 @@ Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
 		.width = wc->native_copy_width, .height = wc->native_copy_height,
 		.address = wc->native_copy_address, .enabled = 1,
 		.env_mode = WC3C_TEXENV_REPLACE,
+		.prev_enabled = 1, .prev_wrap = ~0u, .prev_texgen_codes = ~0u,
 	};
+	struct wc3c_polygon_offset_state offset = {.prev_armed = 1};
+	struct wc3c_polygon_stipple_state stipple = {.prev_enabled = 1};
+	struct wc3c_lighting_state lighting = {.prev_enabled = 1};
 	struct wc3c_fragment_state frag = {
 		.depth_func = 7, .alpha_func = 7, .texture = 1,
 		.destination_alpha = 1, .alpha_buffer = 1, .color_write_mask = 0xffffff,
+		.prev_logicop = 1, .light_function_emit = 1,
 	};
 	struct drm_wildcat_submit req = {0};
 	BoxRec box = {dx, dy, dx + width, dy + height};
@@ -484,6 +505,12 @@ Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
 	if (wc3c_emit_state_block(&stream, wc->front.width, wc->front.height))
 		return FALSE;
 	wc3c_emit_texture_state(&stream, &tex, &frag);
+	/* These registers survive the client that last drew with them. Claim
+	 * the copy's defaults on every submission, just as shared Mesa batches do. */
+	wc3c_emit_polygon_offset_state(&stream, &offset, 1);
+	wc3c_emit_polygon_stipple_state(&stream, &stipple, &offset);
+	wc3c_emit_fragment_state(&stream, &frag);
+	wc3c_emit_lighting_state(&stream, &lighting, 0, 1, 1);
 	wc3c_emit_triangles_st(&stream, vertices, 6);
 	wc3c_emit_flush_trailer(&stream);
 	if (stream.failed)
