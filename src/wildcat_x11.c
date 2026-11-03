@@ -542,6 +542,183 @@ static struct wildcat_gc *gc_unwrap(GCPtr gc)
 	return priv;
 }
 
+static void native_write_begin(DrawablePtr drawable)
+{
+	ScreenPtr screen = drawable->pScreen;
+	PixmapPtr pixmap = drawable->type == DRAWABLE_WINDOW ?
+		screen->GetWindowPixmap((WindowPtr)drawable) : (PixmapPtr)drawable;
+
+	if (pixmap == screen->GetScreenPixmap(screen))
+		(void)wildcat_x11_materialize(screen, TRUE);
+}
+
+/* Each ordinary X writer first makes native IMAGE pixels CPU-authoritative.
+ * Keeping this at the operation boundary also covers EXA's pinned root, whose
+ * PrepareAccess hook is deliberately bypassed by Xorg. */
+static void x11_FillSpans(DrawablePtr dst, GCPtr gc, int n, DDXPointPtr points, int *widths, int sorted)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->FillSpans(dst, gc, n, points, widths, sorted);
+	gc_wrap(gc);
+}
+
+static void x11_SetSpans(DrawablePtr dst, GCPtr gc, char *src, DDXPointPtr points, int *widths, int n, int sorted)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->SetSpans(dst, gc, src, points, widths, n, sorted);
+	gc_wrap(gc);
+}
+
+static void x11_PutImage(DrawablePtr dst, GCPtr gc, int depth, int x, int y, int w, int h, int pad, int format, char *bits)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->PutImage(dst, gc, depth, x, y, w, h, pad, format, bits);
+	gc_wrap(gc);
+}
+
+static void x11_PolyPoint(DrawablePtr dst, GCPtr gc, int mode, int n, DDXPointPtr points)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->PolyPoint(dst, gc, mode, n, points);
+	gc_wrap(gc);
+}
+
+static void x11_Polylines(DrawablePtr dst, GCPtr gc, int mode, int n, DDXPointPtr points)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->Polylines(dst, gc, mode, n, points);
+	gc_wrap(gc);
+}
+
+static void x11_PolySegment(DrawablePtr dst, GCPtr gc, int n, xSegment *segments)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->PolySegment(dst, gc, n, segments);
+	gc_wrap(gc);
+}
+
+static void x11_PolyRectangle(DrawablePtr dst, GCPtr gc, int n, xRectangle *rects)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->PolyRectangle(dst, gc, n, rects);
+	gc_wrap(gc);
+}
+
+static void x11_PolyArc(DrawablePtr dst, GCPtr gc, int n, xArc *arcs)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->PolyArc(dst, gc, n, arcs);
+	gc_wrap(gc);
+}
+
+static void x11_FillPolygon(DrawablePtr dst, GCPtr gc, int shape, int mode, int n, DDXPointPtr points)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->FillPolygon(dst, gc, shape, mode, n, points);
+	gc_wrap(gc);
+}
+
+static void x11_PolyFillRect(DrawablePtr dst, GCPtr gc, int n, xRectangle *rects)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->PolyFillRect(dst, gc, n, rects);
+	gc_wrap(gc);
+}
+
+static void x11_PolyFillArc(DrawablePtr dst, GCPtr gc, int n, xArc *arcs)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->PolyFillArc(dst, gc, n, arcs);
+	gc_wrap(gc);
+}
+
+static void x11_ImageText8(DrawablePtr dst, GCPtr gc, int x, int y, int n, char *chars)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->ImageText8(dst, gc, x, y, n, chars);
+	gc_wrap(gc);
+}
+
+static void x11_ImageText16(DrawablePtr dst, GCPtr gc, int x, int y, int n, unsigned short *chars)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->ImageText16(dst, gc, x, y, n, chars);
+	gc_wrap(gc);
+}
+
+static void x11_ImageGlyphBlt(DrawablePtr dst, GCPtr gc, int x, int y, unsigned n, CharInfoPtr *info, void *base)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->ImageGlyphBlt(dst, gc, x, y, n, info, base);
+	gc_wrap(gc);
+}
+
+static void x11_PolyGlyphBlt(DrawablePtr dst, GCPtr gc, int x, int y, unsigned n, CharInfoPtr *info, void *base)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->PolyGlyphBlt(dst, gc, x, y, n, info, base);
+	gc_wrap(gc);
+}
+
+static void x11_PushPixels(GCPtr gc, PixmapPtr bits, DrawablePtr dst, int w, int h, int x, int y)
+{
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	gc->ops->PushPixels(gc, bits, dst, w, h, x, y);
+	gc_wrap(gc);
+}
+
+static int x11_PolyText8(DrawablePtr dst, GCPtr gc, int x, int y, int n, char *chars)
+{
+	int result;
+
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	result = gc->ops->PolyText8(dst, gc, x, y, n, chars);
+	gc_wrap(gc);
+	return result;
+}
+
+static int x11_PolyText16(DrawablePtr dst, GCPtr gc, int x, int y, int n, unsigned short *chars)
+{
+	int result;
+
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	result = gc->ops->PolyText16(dst, gc, x, y, n, chars);
+	gc_wrap(gc);
+	return result;
+}
+
+static RegionPtr x11_CopyPlane(DrawablePtr src, DrawablePtr dst, GCPtr gc,
+	int sx, int sy, int w, int h, int dx, int dy, unsigned long plane)
+{
+	RegionPtr result;
+
+	native_write_begin(src);
+	native_write_begin(dst);
+	gc_unwrap(gc);
+	result = gc->ops->CopyPlane(src, dst, gc, sx, sy, w, h, dx, dy, plane);
+	gc_wrap(gc);
+	return result;
+}
+
+
 static RegionPtr copy_area(DrawablePtr src, DrawablePtr dst, GCPtr gc,
 			   int sx, int sy, int width, int height, int dx, int dy)
 {
@@ -558,6 +735,8 @@ static RegionPtr copy_area(DrawablePtr src, DrawablePtr dst, GCPtr gc,
 		wc->native_copy_source = NULL;
 		return exposed;
 	}
+	native_write_begin(src);
+	native_write_begin(dst);
 	gc_unwrap(gc);
 	exposed = gc->ops->CopyArea(src, dst, gc, sx, sy, width, height, dx, dy);
 	gc_wrap(gc);
@@ -625,6 +804,25 @@ static void gc_wrap(GCPtr gc)
 	priv->ops = gc->ops;
 	priv->wrapped_ops = *gc->ops;
 	priv->wrapped_ops.CopyArea = copy_area;
+	priv->wrapped_ops.FillSpans = x11_FillSpans;
+	priv->wrapped_ops.SetSpans = x11_SetSpans;
+	priv->wrapped_ops.PutImage = x11_PutImage;
+	priv->wrapped_ops.PolyPoint = x11_PolyPoint;
+	priv->wrapped_ops.Polylines = x11_Polylines;
+	priv->wrapped_ops.PolySegment = x11_PolySegment;
+	priv->wrapped_ops.PolyRectangle = x11_PolyRectangle;
+	priv->wrapped_ops.PolyArc = x11_PolyArc;
+	priv->wrapped_ops.FillPolygon = x11_FillPolygon;
+	priv->wrapped_ops.PolyFillRect = x11_PolyFillRect;
+	priv->wrapped_ops.PolyFillArc = x11_PolyFillArc;
+	priv->wrapped_ops.ImageText8 = x11_ImageText8;
+	priv->wrapped_ops.ImageText16 = x11_ImageText16;
+	priv->wrapped_ops.ImageGlyphBlt = x11_ImageGlyphBlt;
+	priv->wrapped_ops.PolyGlyphBlt = x11_PolyGlyphBlt;
+	priv->wrapped_ops.PushPixels = x11_PushPixels;
+	priv->wrapped_ops.PolyText8 = x11_PolyText8;
+	priv->wrapped_ops.PolyText16 = x11_PolyText16;
+	priv->wrapped_ops.CopyPlane = x11_CopyPlane;
 	gc->funcs = &gc_funcs;
 	gc->ops = &priv->wrapped_ops;
 }
