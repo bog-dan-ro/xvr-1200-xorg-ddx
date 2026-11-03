@@ -130,6 +130,47 @@ static void wildcat_crtc_dpms(xf86CrtcPtr crtc, int mode)
 
 	if (!wc || !priv || !wc->master)
 		return;
+	/* Atomic ACTIVE cannot encode standby/suspend. The Wildcat connector
+	 * property preserves timing while programming the DAC's four states.
+	 * Keep the older kernel fallback for installed drivers without it.
+	 */
+	{
+		uint32_t ids[32];
+		int count = wildcat_collect_connectors(crtc, ids, ARRAY_SIZE(ids));
+		int i;
+		Bool handled = count > 0;
+
+		for (i = 0; i < count; i++) {
+			drmModeObjectPropertiesPtr props = drmModeObjectGetProperties(
+				wc->dev.fd, ids[i], DRM_MODE_OBJECT_CONNECTOR);
+			uint32_t j, property_id = 0;
+
+			if (props) {
+				for (j = 0; j < props->count_props; j++) {
+					drmModePropertyPtr prop = drmModeGetProperty(
+						wc->dev.fd, props->props[j]);
+
+					if (prop && !strcmp(prop->name, "WILDCAT_DPMS"))
+						property_id = prop->prop_id;
+					if (prop)
+						drmModeFreeProperty(prop);
+				}
+				drmModeFreeObjectProperties(props);
+			}
+			if (!property_id) {
+				handled = FALSE;
+				continue;
+			}
+			if (drmModeConnectorSetProperty(wc->dev.fd, ids[i],
+						property_id, mode)) {
+				xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+					   "DPMS %d failed: %s\n", mode, strerror(errno));
+				return;
+			}
+		}
+		if (handled)
+			return;
+	}
 	if (mode == DPMSModeOn && crtc->mode.HDisplay) {
 		wildcat_crtc_set_mode_major(crtc, &crtc->mode, crtc->rotation,
 					    crtc->x, crtc->y);
