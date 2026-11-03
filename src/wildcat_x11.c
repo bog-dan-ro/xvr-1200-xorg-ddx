@@ -347,6 +347,7 @@ Bool wildcat_x11_read_pixmap(PixmapPtr pixmap)
 		return FALSE;
 	req.size = sizeof(req);
 	req.op = DRM_WILDCAT_TEX_READBACK;
+	req.target = DRM_WILDCAT_TEX_TARGET_2D;
 	req.format = DRM_WILDCAT_TEX_FORMAT_RGBA8;
 	req.width = snap.width;
 	req.height = snap.height;
