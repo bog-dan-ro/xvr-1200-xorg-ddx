@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "wildcat_driver.h"
+#include <wildcat_drm.h>
 
 #include <errno.h>
 #include <stdlib.h>
@@ -373,6 +374,21 @@ static Bool wildcat_present_check_flip(RRCrtcPtr crtc, WindowPtr window,
 
 	if (reason)
 		*reason = PRESENT_FLIP_REASON_UNKNOWN;
+	if (bo) {
+		struct drm_wildcat_x11 query = {
+			.size = sizeof(query), .op = DRM_WILDCAT_X11_QUERY,
+			.gem_handle = bo->handle,
+		};
+
+		/* Native pixels live in an IMAGE or snapshot, not this shmem BO.
+		 * Present's flip redirects the window to that BO and would revoke
+		 * the producer's real-clip permission. Keep the clipped copy path. */
+		if (!drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_X11, &query) &&
+		    (query.flags & DRM_WILDCAT_X11_REGISTERED)) {
+			wc->present_flip_rejections++;
+			return FALSE;
+		}
+	}
 	if (!xf86_crtc || xf86_crtc->scrn != scrn || !sync_flip ||
 	    !wc->master || !scrn->vtSema || wc->closing ||
 	    !wc->present_notify_registered || !xf86_crtc->enabled ||
