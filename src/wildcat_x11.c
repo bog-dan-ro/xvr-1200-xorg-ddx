@@ -113,8 +113,11 @@ Bool wildcat_x11_materialize(ScreenPtr screen, Bool revoke)
 			break;
 		}
 	}
-	if (ok)
+	if (ok) {
 		RegionEmpty(&wc->native_valid);
+		if (count)
+			wildcat_exa_forget_hardware(wc);
+	}
 	if (ok && revoke && exclusive_entry) {
 		if (control(wc, DRM_WILDCAT_X11_REVOKE, exclusive_entry->cookie) &&
 		    errno != ENOENT)
