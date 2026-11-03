@@ -573,14 +573,19 @@ static struct wildcat_gc *gc_unwrap(GCPtr gc)
 	return priv;
 }
 
-static void native_write_begin(DrawablePtr drawable)
+static void native_access_begin(DrawablePtr drawable, Bool write)
 {
 	ScreenPtr screen = drawable->pScreen;
 	PixmapPtr pixmap = drawable->type == DRAWABLE_WINDOW ?
 		screen->GetWindowPixmap((WindowPtr)drawable) : (PixmapPtr)drawable;
 
 	if (pixmap == screen->GetScreenPixmap(screen))
-		(void)wildcat_x11_materialize(screen, TRUE);
+		(void)wildcat_x11_materialize(screen, write);
+}
+
+static void native_write_begin(DrawablePtr drawable)
+{
+	native_access_begin(drawable, TRUE);
 }
 
 /* Each ordinary X writer first makes native IMAGE pixels CPU-authoritative.
@@ -741,7 +746,7 @@ static RegionPtr x11_CopyPlane(DrawablePtr src, DrawablePtr dst, GCPtr gc,
 {
 	RegionPtr result;
 
-	native_write_begin(src);
+	native_access_begin(src, FALSE);
 	native_write_begin(dst);
 	gc_unwrap(gc);
 	result = gc->ops->CopyPlane(src, dst, gc, sx, sy, w, h, dx, dy, plane);
@@ -766,7 +771,7 @@ static RegionPtr copy_area(DrawablePtr src, DrawablePtr dst, GCPtr gc,
 		wc->native_copy_source = NULL;
 		return exposed;
 	}
-	native_write_begin(src);
+	native_access_begin(src, FALSE);
 	native_write_begin(dst);
 	gc_unwrap(gc);
 	exposed = gc->ops->CopyArea(src, dst, gc, sx, sy, width, height, dx, dy);
