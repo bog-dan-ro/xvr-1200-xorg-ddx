@@ -72,6 +72,7 @@ Bool wildcat_x11_materialize(ScreenPtr screen, Bool revoke)
 {
 	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
 	struct wildcat_x11_client *entry;
+	struct wildcat_x11_client *exclusive_entry = NULL;
 	Bool exclusive = FALSE, ok = TRUE;
 	BoxRec full = {0, 0, screen->width, screen->height};
 	BoxPtr boxes;
@@ -87,8 +88,10 @@ Bool wildcat_x11_materialize(ScreenPtr screen, Bool revoke)
 		};
 
 		if (!drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_X11, &query) &&
-		    (query.flags & DRM_WILDCAT_X11_EXCLUSIVE))
+		    (query.flags & DRM_WILDCAT_X11_EXCLUSIVE)) {
 			exclusive = TRUE;
+			exclusive_entry = entry;
+		}
 	}
 	boxes = exclusive ? &full : RegionRects(&wc->native_valid);
 	count = exclusive ? 1 : RegionNumRects(&wc->native_valid);
@@ -112,13 +115,11 @@ Bool wildcat_x11_materialize(ScreenPtr screen, Bool revoke)
 	}
 	if (ok)
 		RegionEmpty(&wc->native_valid);
-	if (ok && revoke) {
-		for (entry = wc->x11_clients; entry; entry = entry->next) {
-			if (control(wc, DRM_WILDCAT_X11_REVOKE, entry->cookie) &&
-			    errno != ENOENT)
-				ok = FALSE;
-			entry->granted_window = NULL;
-		}
+	if (ok && revoke && exclusive_entry) {
+		if (control(wc, DRM_WILDCAT_X11_REVOKE, exclusive_entry->cookie) &&
+		    errno != ENOENT)
+			ok = FALSE;
+		exclusive_entry->granted_window = NULL;
 	}
 	wc->x11_materializing = FALSE;
 	return ok;
