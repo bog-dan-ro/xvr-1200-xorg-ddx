@@ -212,6 +212,11 @@ static int wildcat_dri3_open_client(ClientPtr client, ScreenPtr screen,
 		wc->dri3_open_failures++;
 		return BadMatch;
 	}
+	if (!wildcat_x11_register(screen, client, fd)) {
+		close(fd);
+		wc->dri3_open_failures++;
+		return BadMatch;
+	}
 	*fdp = fd;
 	return Success;
 }

@@ -118,6 +118,19 @@ struct wildcat_screen {
 	 * exists to make the hardware frame visible so it can be judged.
 	 */
 	Bool scanout_direct;
+	struct wildcat_x11_client *x11_clients;
+	Bool x11_initialized;
+	Bool x11_materializing;
+	RegionRec native_valid;
+	PixmapPtr native_copy_source;
+	uint32_t native_copy_address;
+	uint32_t native_copy_width, native_copy_height;
+	Bool native_copy_exclusive;
+	ClipNotifyProcPtr clip_notify;
+	PostValidateTreeProcPtr post_validate_tree;
+	DestroyWindowProcPtr destroy_window;
+	GetImageProcPtr get_image;
+	SetWindowPixmapProcPtr set_window_pixmap;
 	uint64_t present_scanout_claims;
 	Bool hw_cursor;
 	Bool cursor_initialized;
@@ -270,6 +283,16 @@ void wildcat_dri2_fini(ScreenPtr screen);
 Bool wildcat_dri3_init(ScreenPtr screen);
 Bool wildcat_present_init(ScreenPtr screen);
 void wildcat_present_fini(ScreenPtr screen);
+Bool wildcat_x11_init(ScreenPtr screen);
+void wildcat_x11_fini(ScreenPtr screen);
+Bool wildcat_x11_register(ScreenPtr screen, ClientPtr client, int fd);
+void wildcat_x11_update(ScreenPtr screen);
+Bool wildcat_x11_materialize(ScreenPtr screen, Bool revoke);
+Bool wildcat_x11_read_pixmap(PixmapPtr pixmap);
+Bool wildcat_x11_prepare_copy(PixmapPtr source, PixmapPtr destination,
+			     int alu, Pixel planemask);
+Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
+		      int width, int height);
 Bool wildcat_cursor_init(ScreenPtr screen);
 void wildcat_cursor_fini(ScreenPtr screen);
 void wildcat_cursor_set_position(xf86CrtcPtr crtc, int x, int y);

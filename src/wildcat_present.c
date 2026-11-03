@@ -355,11 +355,7 @@ static void wildcat_present_flush(WindowPtr window)
 	 * subtract it, exactly as it does for EXA-accelerated regions, so the
 	 * engine's pixels survive.
 	 */
-	if (wc->scanout_direct &&
-	    wildcat_present_window_is_scanout(screen, window)) {
-		wc->present_scanout_claims++;
-		wildcat_exa_claim_scanout(wc, screen);
-	}
+	wildcat_x11_update(screen);
 	if (!wildcat_flush_damage(screen))
 		wc->present_flush_failures++;
 }
@@ -492,6 +488,8 @@ Bool wildcat_present_init(ScreenPtr screen)
 	ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
 	struct wildcat_screen *wc = WILDCATPTR(scrn);
 
+	if (!wildcat_x11_init(screen))
+		return FALSE;
 	if (!wc->present)
 		return TRUE;
 	if (!SetNotifyFd(wc->dev.fd, wildcat_present_fd_handler,
@@ -521,6 +519,7 @@ void wildcat_present_fini(ScreenPtr screen)
 
 	if (!wc)
 		return;
+	wildcat_x11_fini(screen);
 	if (wc->present_notify_registered) {
 		RemoveNotifyFd(wc->dev.fd);
 		wc->present_notify_registered = FALSE;

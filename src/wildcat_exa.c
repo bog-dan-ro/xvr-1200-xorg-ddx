@@ -233,6 +233,8 @@ static Bool wildcat_exa_prepare_copy(PixmapPtr source, PixmapPtr destination,
 
 	(void)x_direction;
 	(void)y_direction;
+	if (wildcat_x11_prepare_copy(source, destination, alu, planemask))
+		return TRUE;
 	if (!wc->accel_copy) {
 		wc->copy_rejected_disabled++;
 		wc->copy_prepare_rejected++;
@@ -305,6 +307,13 @@ static void wildcat_exa_copy(PixmapPtr destination, int source_x,
 	uint64_t pixels;
 	int ret;
 
+	if (wc->native_copy_source) {
+		if (!wildcat_x11_copy(destination, source_x, source_y,
+				      destination_x, destination_y, width, height))
+			xf86DrvMsg(wc->scrn->scrnIndex, X_ERROR,
+				   "native X presentation failed: %s\n", strerror(errno));
+		return;
+	}
 	if (!wildcat_exa_rect(wc, destination_x, destination_y, width, height,
 			      &rect) ||
 	    source_x < 0 || source_y < 0 ||
@@ -349,7 +358,9 @@ static void wildcat_exa_copy(PixmapPtr destination, int source_x,
 
 static void wildcat_exa_done_copy(PixmapPtr pixmap)
 {
-	(void)pixmap;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(pixmap->drawable.pScreen));
+
+	wc->native_copy_source = NULL;
 }
 
 static Bool wildcat_exa_upload(PixmapPtr pixmap, int x, int y,
@@ -452,6 +463,8 @@ static Bool wildcat_exa_download(PixmapPtr pixmap, int x, int y,
 	if (!wildcat_is_front(pixmap) || !destination ||
 	    destination_pitch < width * 4 ||
 	    !wildcat_exa_rect(wc, x, y, width, height, &rect))
+		return FALSE;
+	if (!wildcat_x11_materialize(screen, FALSE))
 		return FALSE;
 	source = (uint8_t *)wc->front.map +
 		(size_t)y * wc->front.pitch + (size_t)x * 4;

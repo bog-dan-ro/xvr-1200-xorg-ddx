@@ -1,0 +1,491 @@
+/* SPDX-License-Identifier: MIT */
+#include "wildcat_driver.h"
+
+#include <endian.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <xf86drm.h>
+#include <wildcat_drm.h>
+#include <wildcat/wildcat_3d_client.h>
+
+#include "dixstruct.h"
+#include "resource.h"
+#include "windowstr.h"
+
+struct wildcat_x11_client {
+	struct wildcat_x11_client *next;
+	struct wildcat_screen *wc;
+	XID resource;
+	int client_index;
+	uint32_t cookie;
+	WindowPtr granted_window;
+};
+
+static RESTYPE wildcat_x11_resource;
+
+static int control(struct wildcat_screen *wc, uint32_t op, uint32_t cookie)
+{
+	struct drm_wildcat_x11 req = {
+		.size = sizeof(req), .op = op, .cookie = cookie,
+	};
+
+	return drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_X11, &req);
+}
+
+static Bool visible(WindowPtr window)
+{
+	ScreenPtr screen = window->drawable.pScreen;
+
+	return window->viewable && screen->root &&
+	       window->drawable.x == 0 && window->drawable.y == 0 &&
+	       window->drawable.width == screen->width &&
+	       window->drawable.height == screen->height &&
+	       RegionEqual(&window->clipList, &screen->root->winSize) &&
+	       screen->GetWindowPixmap(window) == screen->GetScreenPixmap(screen);
+}
+
+static int find_window(WindowPtr window, void *data)
+{
+	struct wildcat_x11_client *entry = data;
+
+	if (CLIENT_ID(window->drawable.id) == entry->client_index && visible(window)) {
+		entry->granted_window = window;
+		return WT_STOPWALKING;
+	}
+	return WT_WALKCHILDREN;
+}
+
+/* Only actual X reads/writes pay readback. A normal native Present leaves the
+ * authoritative pixels in IMAGE0; this region survives damage consumption. */
+Bool wildcat_x11_materialize(ScreenPtr screen, Bool revoke)
+{
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct wildcat_x11_client *entry;
+	Bool exclusive = FALSE, ok = TRUE;
+	BoxRec full = {0, 0, screen->width, screen->height};
+	BoxPtr boxes;
+	int i, count;
+
+	if (!wc->x11_initialized || wc->x11_materializing || !wc->master)
+		return TRUE;
+	wc->x11_materializing = TRUE;
+	for (entry = wc->x11_clients; entry; entry = entry->next) {
+		struct drm_wildcat_x11 query = {
+			.size = sizeof(query), .op = DRM_WILDCAT_X11_QUERY,
+			.cookie = entry->cookie,
+		};
+
+		if (!drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_X11, &query) &&
+		    (query.flags & DRM_WILDCAT_X11_EXCLUSIVE))
+			exclusive = TRUE;
+	}
+	boxes = exclusive ? &full : RegionRects(&wc->native_valid);
+	count = exclusive ? 1 : RegionNumRects(&wc->native_valid);
+	for (i = 0; i < count; i++) {
+		struct drm_wildcat_readback req = {
+			.size = sizeof(req), .flags = DRM_WILDCAT_READBACK_FRONT,
+			.x = boxes[i].x1, .y = boxes[i].y1,
+			.width = boxes[i].x2 - boxes[i].x1,
+			.height = boxes[i].y2 - boxes[i].y1,
+			.stride = wc->front.pitch,
+			.data = (uintptr_t)((uint8_t *)wc->front.map +
+				(size_t)boxes[i].y1 * wc->front.pitch + boxes[i].x1 * 4),
+			.data_size = (uint64_t)wc->front.pitch *
+				(boxes[i].y2 - boxes[i].y1),
+		};
+
+		if (drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_READBACK, &req)) {
+			ok = FALSE;
+			break;
+		}
+	}
+	if (ok)
+		RegionEmpty(&wc->native_valid);
+	if (ok && revoke) {
+		for (entry = wc->x11_clients; entry; entry = entry->next) {
+			if (control(wc, DRM_WILDCAT_X11_REVOKE, entry->cookie) &&
+			    errno != ENOENT)
+				ok = FALSE;
+			entry->granted_window = NULL;
+		}
+	}
+	wc->x11_materializing = FALSE;
+	return ok;
+}
+
+void wildcat_x11_update(ScreenPtr screen)
+{
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct wildcat_x11_client *entry;
+
+	if (!wc->x11_initialized || !wc->master || wc->closing)
+		return;
+	for (entry = wc->x11_clients; entry; entry = entry->next) {
+		WindowPtr previous = entry->granted_window;
+
+		entry->granted_window = NULL;
+		if (wc->scanout_direct)
+			WalkTree(screen, find_window, entry);
+		if (previous == entry->granted_window)
+			continue;
+		if (previous) {
+			if (!wildcat_x11_materialize(screen, FALSE))
+				continue;
+			(void)control(wc, DRM_WILDCAT_X11_REVOKE, entry->cookie);
+		}
+		if (entry->granted_window)
+			(void)control(wc, DRM_WILDCAT_X11_GRANT, entry->cookie);
+	}
+}
+
+static void clip_notify(WindowPtr window, int dx, int dy)
+{
+	ScreenPtr screen = window->drawable.pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct wildcat_x11_client *entry;
+
+	for (entry = wc->x11_clients; entry; entry = entry->next)
+		if (entry->granted_window == window && !visible(window)) {
+			(void)wildcat_x11_materialize(screen, FALSE);
+			(void)control(wc, DRM_WILDCAT_X11_REVOKE, entry->cookie);
+			entry->granted_window = NULL;
+		}
+	screen->ClipNotify = wc->clip_notify;
+	if (screen->ClipNotify)
+		screen->ClipNotify(window, dx, dy);
+	wc->clip_notify = screen->ClipNotify;
+	screen->ClipNotify = clip_notify;
+}
+
+static void post_validate_tree(WindowPtr parent, WindowPtr child, VTKind kind)
+{
+	ScreenPtr screen = (parent ? parent : child)->drawable.pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+
+	screen->PostValidateTree = wc->post_validate_tree;
+	if (screen->PostValidateTree)
+		screen->PostValidateTree(parent, child, kind);
+	wc->post_validate_tree = screen->PostValidateTree;
+	screen->PostValidateTree = post_validate_tree;
+	wildcat_x11_update(screen);
+}
+
+static Bool destroy_window(WindowPtr window)
+{
+	ScreenPtr screen = window->drawable.pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct wildcat_x11_client *entry;
+	Bool ret;
+
+	for (entry = wc->x11_clients; entry; entry = entry->next)
+		if (entry->granted_window == window) {
+			(void)wildcat_x11_materialize(screen, FALSE);
+			(void)control(wc, DRM_WILDCAT_X11_REVOKE, entry->cookie);
+			entry->granted_window = NULL;
+		}
+	screen->DestroyWindow = wc->destroy_window;
+	ret = screen->DestroyWindow(window);
+	wc->destroy_window = screen->DestroyWindow;
+	screen->DestroyWindow = destroy_window;
+	return ret;
+}
+
+static void set_window_pixmap(WindowPtr window, PixmapPtr pixmap)
+{
+	ScreenPtr screen = window->drawable.pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct wildcat_x11_client *entry;
+
+	for (entry = wc->x11_clients; entry; entry = entry->next)
+		if (entry->granted_window == window &&
+		    pixmap != screen->GetScreenPixmap(screen)) {
+			(void)wildcat_x11_materialize(screen, FALSE);
+			(void)control(wc, DRM_WILDCAT_X11_REVOKE, entry->cookie);
+			entry->granted_window = NULL;
+		}
+	screen->SetWindowPixmap = wc->set_window_pixmap;
+	screen->SetWindowPixmap(window, pixmap);
+	wc->set_window_pixmap = screen->SetWindowPixmap;
+	screen->SetWindowPixmap = set_window_pixmap;
+}
+
+static void get_image(DrawablePtr drawable, int sx, int sy, int w, int h,
+		      unsigned int format, unsigned long mask, char *dst)
+{
+	ScreenPtr screen = drawable->pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+
+	(void)wildcat_x11_materialize(screen, FALSE);
+	screen->GetImage = wc->get_image;
+	screen->GetImage(drawable, sx, sy, w, h, format, mask, dst);
+	wc->get_image = screen->GetImage;
+	screen->GetImage = get_image;
+}
+
+static int delete_client(void *value, XID id)
+{
+	struct wildcat_x11_client *entry = value;
+	struct wildcat_x11_client **link = &entry->wc->x11_clients;
+
+	(void)id;
+	(void)wildcat_x11_materialize(entry->wc->scrn->pScreen, FALSE);
+	(void)control(entry->wc, DRM_WILDCAT_X11_REVOKE, entry->cookie);
+	while (*link && *link != entry)
+		link = &(*link)->next;
+	if (*link)
+		*link = entry->next;
+	free(entry);
+	return Success;
+}
+
+Bool wildcat_x11_register(ScreenPtr screen, ClientPtr client, int fd)
+{
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct wildcat_x11_client *entry;
+	struct drm_wildcat_x11 req = {
+		.size = sizeof(req), .op = DRM_WILDCAT_X11_REGISTER, .client_fd = fd,
+	};
+
+	if (!wc->x11_initialized)
+		return FALSE;
+	entry = calloc(1, sizeof(*entry));
+	if (!entry)
+		return FALSE;
+	if (drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_X11, &req)) {
+		free(entry);
+		return FALSE;
+	}
+	entry->wc = wc;
+	entry->cookie = req.cookie;
+	entry->client_index = client->index;
+	entry->resource = FakeClientID(client->index);
+	if (!AddResource(entry->resource, wildcat_x11_resource, entry)) {
+		return FALSE;
+	}
+	entry->next = wc->x11_clients;
+	wc->x11_clients = entry;
+	wildcat_x11_update(screen);
+	return TRUE;
+}
+
+Bool wildcat_x11_init(ScreenPtr screen)
+{
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct drm_wildcat_get_info info = {.size = sizeof(info)};
+
+	if (drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_GET_INFO, &info) ||
+	    info.abi_major != 1 || info.abi_minor < 107) {
+		xf86DrvMsg(wc->scrn->scrnIndex, X_ERROR,
+			   "X-aware presentation requires Wildcat ABI 1.107\n");
+		return FALSE;
+	}
+	wildcat_x11_resource = CreateNewResourceType(delete_client, "WildcatClient");
+	if (!wildcat_x11_resource)
+		return FALSE;
+	RegionInit(&wc->native_valid, NullBox, 0);
+	wc->clip_notify = screen->ClipNotify;
+	screen->ClipNotify = clip_notify;
+	wc->post_validate_tree = screen->PostValidateTree;
+	screen->PostValidateTree = post_validate_tree;
+	wc->destroy_window = screen->DestroyWindow;
+	screen->DestroyWindow = destroy_window;
+	wc->get_image = screen->GetImage;
+	screen->GetImage = get_image;
+	wc->set_window_pixmap = screen->SetWindowPixmap;
+	screen->SetWindowPixmap = set_window_pixmap;
+	wc->x11_initialized = TRUE;
+	return TRUE;
+}
+
+void wildcat_x11_fini(ScreenPtr screen)
+{
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+
+	if (!wc->x11_initialized)
+		return;
+	(void)wildcat_x11_materialize(screen, TRUE);
+	while (wc->x11_clients)
+		FreeResource(wc->x11_clients->resource, RT_NONE);
+	screen->ClipNotify = wc->clip_notify;
+	screen->PostValidateTree = wc->post_validate_tree;
+	screen->DestroyWindow = wc->destroy_window;
+	screen->GetImage = wc->get_image;
+	screen->SetWindowPixmap = wc->set_window_pixmap;
+	RegionUninit(&wc->native_valid);
+	wc->x11_initialized = FALSE;
+}
+
+static Bool snapshot(PixmapPtr pixmap, struct drm_wildcat_snapshot *req)
+{
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(pixmap->drawable.pScreen));
+	struct wildcat_bo *bo = wildcat_pixmap_get_bo(pixmap);
+
+	if (!bo)
+		return FALSE;
+	memset(req, 0, sizeof(*req));
+	req->size = sizeof(*req);
+	req->op = DRM_WILDCAT_SNAPSHOT_BIND;
+	req->gem_handle = bo->handle;
+	return drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_SNAPSHOT, req) == 0 &&
+	       req->width >= bo->width && req->height >= bo->height;
+}
+
+Bool wildcat_x11_read_pixmap(PixmapPtr pixmap)
+{
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(pixmap->drawable.pScreen));
+	struct wildcat_bo *bo = wildcat_pixmap_get_bo(pixmap);
+	struct drm_wildcat_snapshot snap;
+	struct drm_wildcat_texture req = {0};
+	uint8_t *pixels;
+	unsigned x, y;
+
+	if (!wc->x11_initialized || !bo || !snapshot(pixmap, &snap))
+		return TRUE;
+	pixels = malloc((size_t)snap.width * snap.height * 4);
+	if (!pixels)
+		return FALSE;
+	req.size = sizeof(req);
+	req.op = DRM_WILDCAT_TEX_READBACK;
+	req.format = DRM_WILDCAT_TEX_FORMAT_RGBA8;
+	req.width = snap.width;
+	req.height = snap.height;
+	req.depth = 1;
+	req.address = snap.tex_address;
+	req.data = (uintptr_t)pixels;
+	req.data_size = (uint64_t)snap.width * snap.height * 4;
+	if (drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_TEXTURE, &req)) {
+		free(pixels);
+		return FALSE;
+	}
+	for (y = 0; y < bo->height; y++) {
+		uint32_t *dst = (uint32_t *)((uint8_t *)bo->map + y * bo->pitch);
+		const uint8_t *src = pixels + (size_t)(bo->height - 1 - y) * snap.width * 4;
+
+		for (x = 0; x < bo->width; x++)
+			dst[x] = 0xff000000u | (src[4*x] << 16) |
+				 (src[4*x+1] << 8) | src[4*x+2];
+	}
+	free(pixels);
+	return TRUE;
+}
+
+Bool wildcat_x11_prepare_copy(PixmapPtr source, PixmapPtr destination,
+			     int alu, Pixel planemask)
+{
+	ScreenPtr screen = destination->drawable.pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct wildcat_bo *bo = wildcat_pixmap_get_bo(source);
+	struct drm_wildcat_snapshot snap;
+	struct drm_wildcat_x11 query = {
+		.size = sizeof(query), .op = DRM_WILDCAT_X11_QUERY,
+		.gem_handle = bo ? bo->handle : 0,
+	};
+
+	wc->native_copy_source = NULL;
+	if (!wc->x11_initialized || destination != screen->GetScreenPixmap(screen) ||
+	    source == destination || !bo || alu != GXcopy ||
+	    (planemask & 0xffffff) != 0xffffff)
+		return FALSE;
+	wc->native_copy_exclusive =
+		!drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_X11, &query) &&
+		(query.flags & DRM_WILDCAT_X11_EXCLUSIVE) &&
+		bo->width == wc->front.width && bo->height == wc->front.height;
+	if (!wc->native_copy_exclusive) {
+		if (!snapshot(source, &snap))
+			return FALSE;
+		wc->native_copy_address = snap.tex_address;
+		wc->native_copy_width = snap.width;
+		wc->native_copy_height = snap.height;
+	}
+	wc->native_copy_source = source;
+	return TRUE;
+}
+
+Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
+		      int width, int height)
+{
+	ScreenPtr screen = destination->drawable.pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	uint32_t words[2048], wire[2048];
+	struct wc3c_entry entries[64];
+	struct wc3c_stream stream = {
+		.words = words, .capacity = 2048, .entries = entries, .entry_capacity = 64,
+	};
+	struct wc3c_texture_state tex = {
+		.width = wc->native_copy_width, .height = wc->native_copy_height,
+		.address = wc->native_copy_address, .enabled = 1,
+		.env_mode = WC3C_TEXENV_REPLACE,
+	};
+	struct wc3c_fragment_state frag = {
+		.depth_func = 7, .alpha_func = 7, .texture = 1,
+		.destination_alpha = 1, .alpha_buffer = 1, .color_write_mask = 0xffffff,
+	};
+	struct drm_wildcat_submit req = {0};
+	BoxRec box = {dx, dy, dx + width, dy + height};
+	RegionRec region;
+	float vertices[48];
+	float left, right, top, bottom, sl, sr, tt, tb;
+	unsigned i;
+	static const unsigned corners[6][2] = {{0,0},{1,0},{1,1},{0,0},{1,1},{0,1}};
+
+	if (width <= 0 || height <= 0 || sx < 0 || sy < 0 || dx < 0 || dy < 0 ||
+	    (unsigned)(sx + width) > wc->native_copy_source->drawable.width ||
+	    (unsigned)(sy + height) > wc->native_copy_source->drawable.height ||
+	    (unsigned)(dx + width) > wc->front.width ||
+	    (unsigned)(dy + height) > wc->front.height)
+		return FALSE;
+	if (wc->native_copy_exclusive) {
+		wc->present_scanout_claims++;
+		return TRUE;
+	}
+	if (!wildcat_flush_damage(screen))
+		return FALSE;
+	left = 2.f * dx / wc->front.width - 1.f;
+	right = 2.f * (dx + width) / wc->front.width - 1.f;
+	top = 1.f - 2.f * dy / wc->front.height;
+	bottom = 1.f - 2.f * (dy + height) / wc->front.height;
+	sl = (float)sx / tex.width;
+	sr = (float)(sx + width) / tex.width;
+	tt = (float)(wc->native_copy_source->drawable.height - sy) / tex.height;
+	tb = (float)(wc->native_copy_source->drawable.height - sy - height) / tex.height;
+	for (i = 0; i < 6; i++) {
+		float *v = vertices + i * 8;
+
+		v[0] = corners[i][0] ? sr : sl;
+		v[1] = corners[i][1] ? tt : tb;
+		v[2] = v[3] = v[4] = 1.f;
+		v[5] = corners[i][0] ? right : left;
+		v[6] = corners[i][1] ? top : bottom;
+		v[7] = 0.f;
+	}
+	if (wc3c_emit_state_block(&stream, wc->front.width, wc->front.height))
+		return FALSE;
+	wc3c_emit_texture_state(&stream, &tex, &frag);
+	wc3c_emit_triangles_st(&stream, vertices, 6);
+	wc3c_emit_flush_trailer(&stream);
+	if (stream.failed)
+		return FALSE;
+	for (i = 0; i < stream.count; i++)
+		wire[i] = htole32(words[i]);
+	req.size = sizeof(req);
+	req.op = DRM_WILDCAT_SUBMIT_DRAW;
+	req.flags = DRM_WILDCAT_SUBMIT_X11_FRONT;
+	req.commands = (uintptr_t)wire;
+	req.command_words = stream.count;
+	req.entries = (uintptr_t)entries;
+	req.num_entries = stream.entry_count;
+	if (drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_SUBMIT, &req))
+		return FALSE;
+	memset(&req, 0, sizeof(req));
+	req.size = sizeof(req);
+	req.op = DRM_WILDCAT_SUBMIT_FINISH;
+	if (drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_SUBMIT, &req))
+		return FALSE;
+	RegionInit(&region, &box, 1);
+	RegionUnion(&wc->native_valid, &wc->native_valid, &region);
+	RegionUnion(&wc->hardware_valid, &wc->hardware_valid, &region);
+	RegionUninit(&region);
+	wc->copy_hw_calls++;
+	return TRUE;
+}

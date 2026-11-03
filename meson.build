@@ -60,6 +60,7 @@ shared_module(
     'src/wildcat_dri2.c',
     'src/wildcat_dri3.c',
     'src/wildcat_present.c',
+    'src/wildcat_x11.c',
     'src/wildcat_cursor.c',
     'src/wildcat_options.c',
   ),

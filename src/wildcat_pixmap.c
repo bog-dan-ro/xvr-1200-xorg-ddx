@@ -309,6 +309,12 @@ Bool wildcat_pixmap_prepare_access(PixmapPtr pixmap, int index)
 	if (!bo || !bo->map)
 		return FALSE;
 	write = index == EXA_PREPARE_DEST || index == EXA_PREPARE_AUX_DEST;
+	if (wildcat_pixmap_is_front(pixmap)) {
+		if (!wildcat_x11_materialize(pixmap->drawable.pScreen, write))
+			return FALSE;
+	} else if (!wildcat_x11_read_pixmap(pixmap)) {
+		return FALSE;
+	}
 	ret = wildcat_bo_cpu_begin(bo, write);
 	if (ret)
 		return FALSE;
