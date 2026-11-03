@@ -161,6 +161,9 @@ static void clip_notify(WindowPtr window, int dx, int dy)
 	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
 	struct wildcat_x11_client *entry;
 
+	if (RegionNotEmpty(&wc->native_valid))
+		(void)wildcat_x11_materialize(screen, FALSE);
+
 	for (entry = wc->x11_clients; entry; entry = entry->next)
 		if (entry->granted_window == window && !visible(window)) {
 			(void)wildcat_x11_materialize(screen, FALSE);
@@ -237,6 +240,32 @@ static void get_image(DrawablePtr drawable, int sx, int sy, int w, int h,
 	screen->GetImage(drawable, sx, sy, w, h, format, mask, dst);
 	wc->get_image = screen->GetImage;
 	screen->GetImage = get_image;
+}
+
+static void copy_window(WindowPtr window, DDXPointRec old, RegionPtr source)
+{
+	ScreenPtr screen = window->drawable.pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+
+	if (screen->GetWindowPixmap(window) == screen->GetScreenPixmap(screen))
+		(void)wildcat_x11_materialize(screen, TRUE);
+	screen->CopyWindow = wc->copy_window;
+	screen->CopyWindow(window, old, source);
+	wc->copy_window = screen->CopyWindow;
+	screen->CopyWindow = copy_window;
+}
+
+static void paint_window(WindowPtr window, RegionPtr region, int what)
+{
+	ScreenPtr screen = window->drawable.pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+
+	if (screen->GetWindowPixmap(window) == screen->GetScreenPixmap(screen))
+		(void)wildcat_x11_materialize(screen, TRUE);
+	screen->PaintWindow = wc->paint_window;
+	screen->PaintWindow(window, region, what);
+	wc->paint_window = screen->PaintWindow;
+	screen->PaintWindow = paint_window;
 }
 
 static void get_spans(DrawablePtr drawable, int width, DDXPointPtr points,
@@ -329,6 +358,10 @@ Bool wildcat_x11_init(ScreenPtr screen)
 	wc->get_spans = screen->GetSpans;
 	screen->GetSpans = get_spans;
 	wc->set_window_pixmap = screen->SetWindowPixmap;
+	wc->copy_window = screen->CopyWindow;
+	screen->CopyWindow = copy_window;
+	wc->paint_window = screen->PaintWindow;
+	screen->PaintWindow = paint_window;
 	screen->SetWindowPixmap = set_window_pixmap;
 	wc->x11_initialized = TRUE;
 	return TRUE;
@@ -348,6 +381,8 @@ void wildcat_x11_fini(ScreenPtr screen)
 	screen->DestroyWindow = wc->destroy_window;
 	screen->GetImage = wc->get_image;
 	screen->GetSpans = wc->get_spans;
+	screen->CopyWindow = wc->copy_window;
+	screen->PaintWindow = wc->paint_window;
 	screen->SetWindowPixmap = wc->set_window_pixmap;
 	screen->CreateGC = wc->create_gc;
 	RegionUninit(&wc->native_valid);

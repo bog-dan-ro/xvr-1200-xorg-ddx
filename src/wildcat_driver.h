@@ -133,6 +133,8 @@ struct wildcat_screen {
 	GetSpansProcPtr get_spans;
 	SetWindowPixmapProcPtr set_window_pixmap;
 	CreateGCProcPtr create_gc;
+	CopyWindowProcPtr copy_window;
+	PaintWindowProcPtr paint_window;
 	uint64_t present_scanout_claims;
 	Bool hw_cursor;
 	Bool cursor_initialized;
