@@ -12,6 +12,8 @@
 #include "dixstruct.h"
 #include "resource.h"
 #include "windowstr.h"
+#include "gcstruct.h"
+#include "mi.h"
 
 struct wildcat_x11_client {
 	struct wildcat_x11_client *next;
@@ -23,6 +25,14 @@ struct wildcat_x11_client {
 };
 
 static RESTYPE wildcat_x11_resource;
+static DevPrivateKeyRec wildcat_gc_key;
+static Bool create_gc(GCPtr gc);
+
+struct wildcat_gc {
+	const GCFuncs *funcs;
+	const GCOps *ops;
+	GCOps wrapped_ops;
+};
 
 static int control(struct wildcat_screen *wc, uint32_t op, uint32_t cookie)
 {
@@ -284,6 +294,11 @@ Bool wildcat_x11_init(ScreenPtr screen)
 	if (!wildcat_x11_resource)
 		return FALSE;
 	RegionInit(&wc->native_valid, NullBox, 0);
+	if (!dixRegisterPrivateKey(&wildcat_gc_key, PRIVATE_GC,
+				  sizeof(struct wildcat_gc)))
+		return FALSE;
+	wc->create_gc = screen->CreateGC;
+	screen->CreateGC = create_gc;
 	wc->clip_notify = screen->ClipNotify;
 	screen->ClipNotify = clip_notify;
 	wc->post_validate_tree = screen->PostValidateTree;
@@ -312,6 +327,7 @@ void wildcat_x11_fini(ScreenPtr screen)
 	screen->DestroyWindow = wc->destroy_window;
 	screen->GetImage = wc->get_image;
 	screen->SetWindowPixmap = wc->set_window_pixmap;
+	screen->CreateGC = wc->create_gc;
 	RegionUninit(&wc->native_valid);
 	wc->x11_initialized = FALSE;
 }
@@ -393,8 +409,9 @@ Bool wildcat_x11_prepare_copy(PixmapPtr source, PixmapPtr destination,
 		(query.flags & DRM_WILDCAT_X11_EXCLUSIVE) &&
 		bo->width == wc->front.width && bo->height == wc->front.height;
 	if (!wc->native_copy_exclusive) {
-		if (!snapshot(source, &snap))
+		if (!snapshot(source, &snap)) {
 			return FALSE;
+		}
 		wc->native_copy_address = snap.tex_address;
 		wc->native_copy_width = snap.width;
 		wc->native_copy_height = snap.height;
@@ -489,4 +506,140 @@ Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
 	RegionUninit(&region);
 	wc->copy_hw_calls++;
 	return TRUE;
+}
+
+/* The root is pinned system memory in EXA's mixed-pixmap policy. EXA never
+ * offers its CopyArea to PrepareCopy. Intercept only the native snapshot copy
+ * here, retaining miDoCopy's ordinary source bounds, GC clip and exposures. */
+static void copy_boxes(DrawablePtr src, DrawablePtr dst, GCPtr gc,
+		       BoxPtr boxes, int count, int dx, int dy,
+		       Bool reverse, Bool upsidedown, Pixel bitplane, void *closure)
+{
+	ScreenPtr screen = dst->pScreen;
+	PixmapPtr root = screen->GetScreenPixmap(screen);
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+
+	(void)gc; (void)reverse; (void)upsidedown; (void)bitplane; (void)closure;
+	while (count--) {
+		if (!wildcat_x11_copy(root, boxes->x1 + dx - src->x,
+				      boxes->y1 + dy - src->y,
+				      boxes->x1, boxes->y1,
+				      boxes->x2 - boxes->x1, boxes->y2 - boxes->y1))
+			xf86DrvMsg(wc->scrn->scrnIndex, X_ERROR,
+				   "native snapshot CopyArea failed: %s\n", strerror(errno));
+		boxes++;
+	}
+}
+
+static void gc_wrap(GCPtr gc);
+
+static struct wildcat_gc *gc_unwrap(GCPtr gc)
+{
+	struct wildcat_gc *priv = dixLookupPrivate(&gc->devPrivates, &wildcat_gc_key);
+
+	gc->funcs = priv->funcs;
+	gc->ops = priv->ops;
+	return priv;
+}
+
+static RegionPtr copy_area(DrawablePtr src, DrawablePtr dst, GCPtr gc,
+			   int sx, int sy, int width, int height, int dx, int dy)
+{
+	ScreenPtr screen = dst->pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	PixmapPtr target = dst->type == DRAWABLE_WINDOW ?
+		screen->GetWindowPixmap((WindowPtr)dst) : (PixmapPtr)dst;
+	RegionPtr exposed;
+
+	if (src->pScreen == screen && src->type == DRAWABLE_PIXMAP &&
+	    wildcat_x11_prepare_copy((PixmapPtr)src, target, gc->alu, gc->planemask)) {
+		exposed = miDoCopy(src, dst, gc, sx, sy, width, height, dx, dy,
+				   copy_boxes, 0, NULL);
+		wc->native_copy_source = NULL;
+		return exposed;
+	}
+	gc_unwrap(gc);
+	exposed = gc->ops->CopyArea(src, dst, gc, sx, sy, width, height, dx, dy);
+	gc_wrap(gc);
+	return exposed;
+}
+
+static void validate_gc(GCPtr gc, unsigned long changes, DrawablePtr drawable)
+{
+	gc_unwrap(gc);
+	gc->funcs->ValidateGC(gc, changes, drawable);
+	gc_wrap(gc);
+}
+
+static void change_gc(GCPtr gc, unsigned long changes)
+{
+	gc_unwrap(gc);
+	gc->funcs->ChangeGC(gc, changes);
+	gc_wrap(gc);
+}
+
+static void copy_gc(GCPtr src, unsigned long changes, GCPtr dst)
+{
+	gc_unwrap(dst);
+	dst->funcs->CopyGC(src, changes, dst);
+	gc_wrap(dst);
+}
+
+static void destroy_gc(GCPtr gc)
+{
+	gc_unwrap(gc);
+	gc->funcs->DestroyGC(gc);
+}
+
+static void change_clip(GCPtr gc, int type, void *value, int count)
+{
+	gc_unwrap(gc);
+	gc->funcs->ChangeClip(gc, type, value, count);
+	gc_wrap(gc);
+}
+
+static void destroy_clip(GCPtr gc)
+{
+	gc_unwrap(gc);
+	gc->funcs->DestroyClip(gc);
+	gc_wrap(gc);
+}
+
+static void copy_clip(GCPtr dst, GCPtr src)
+{
+	gc_unwrap(dst);
+	dst->funcs->CopyClip(dst, src);
+	gc_wrap(dst);
+}
+
+static const GCFuncs gc_funcs = {
+	validate_gc, change_gc, copy_gc, destroy_gc,
+	change_clip, destroy_clip, copy_clip,
+};
+
+static void gc_wrap(GCPtr gc)
+{
+	struct wildcat_gc *priv = dixLookupPrivate(&gc->devPrivates, &wildcat_gc_key);
+
+	priv->funcs = gc->funcs;
+	priv->ops = gc->ops;
+	priv->wrapped_ops = *gc->ops;
+	priv->wrapped_ops.CopyArea = copy_area;
+	gc->funcs = &gc_funcs;
+	gc->ops = &priv->wrapped_ops;
+}
+
+static Bool create_gc(GCPtr gc)
+{
+	ScreenPtr screen = gc->pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	Bool ok;
+
+	screen->CreateGC = wc->create_gc;
+	ok = screen->CreateGC(gc);
+	wc->create_gc = screen->CreateGC;
+	screen->CreateGC = create_gc;
+	if (ok)
+		gc_wrap(gc);
+	return ok;
 }

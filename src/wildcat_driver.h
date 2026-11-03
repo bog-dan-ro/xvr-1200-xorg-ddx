@@ -131,6 +131,7 @@ struct wildcat_screen {
 	DestroyWindowProcPtr destroy_window;
 	GetImageProcPtr get_image;
 	SetWindowPixmapProcPtr set_window_pixmap;
+	CreateGCProcPtr create_gc;
 	uint64_t present_scanout_claims;
 	Bool hw_cursor;
 	Bool cursor_initialized;
