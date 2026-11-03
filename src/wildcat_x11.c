@@ -40,6 +40,8 @@ static int control(struct wildcat_screen *wc, uint32_t op, uint32_t cookie)
 		.size = sizeof(req), .op = op, .cookie = cookie,
 	};
 
+	if (getenv("WILDCAT_X11_TRACE"))
+		xf86DrvMsg(wc->scrn->scrnIndex, X_INFO, "X11 control op %u cookie %u\n", op, cookie);
 	return drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_X11, &req);
 }
 
@@ -479,6 +481,9 @@ Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
 	    (unsigned)(dy + height) > wc->front.height)
 		return FALSE;
 	if (wc->native_copy_exclusive) {
+		RegionInit(&region, &box, 1);
+		RegionUnion(&wc->hardware_valid, &wc->hardware_valid, &region);
+		RegionUninit(&region);
 		wc->present_scanout_claims++;
 		return TRUE;
 	}
@@ -771,6 +776,10 @@ static RegionPtr copy_area(DrawablePtr src, DrawablePtr dst, GCPtr gc,
 		wc->native_copy_source = NULL;
 		return exposed;
 	}
+	if (getenv("WILDCAT_X11_TRACE"))
+		xf86DrvMsg(wc->scrn->scrnIndex, X_INFO,
+			   "X11 CPU CopyArea src type %u dst type %u size %dx%d\n",
+			   src->type, dst->type, width, height);
 	native_access_begin(src, FALSE);
 	native_write_begin(dst);
 	gc_unwrap(gc);
