@@ -36,7 +36,7 @@ static Bool wildcat_pci_probe(DriverPtr driver, int entity_num,
 static const struct pci_id_match wildcat_device_match[] = {
 	{
 		PCI_MATCH_ANY, PCI_MATCH_ANY, PCI_MATCH_ANY, PCI_MATCH_ANY,
-		0x00030000, 0x00ff0000, 0,
+		(PCI_CLASS_DISPLAY << (PCI_CLASS_SHIFT - 8)), (PCI_CLASS_MASK >> 8), 0,
 	},
 	{ 0 },
 };
