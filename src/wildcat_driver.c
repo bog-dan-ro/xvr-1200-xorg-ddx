@@ -20,6 +20,7 @@
 
 #include <xf86drm.h>
 #include <xf86drmMode.h>
+#include <wildcat_drm.h>
 
 static void wildcat_identify(int flags);
 static Bool wildcat_probe(DriverPtr driver, int flags);
@@ -380,6 +381,7 @@ static int wildcat_open_for_screen(ScrnInfoPtr scrn,
 static Bool wildcat_pre_init(ScrnInfoPtr scrn, int flags)
 {
 	struct wildcat_screen *wc;
+	struct drm_wildcat_get_info info = { .size = sizeof(info) };
 	rgb weight = { 0, 0, 0 };
 	char fourcc[5];
 
@@ -417,6 +419,14 @@ static Bool wildcat_pre_init(ScrnInfoPtr scrn, int flags)
 	if (wildcat_open_for_screen(scrn, wc)) {
 		xf86DrvMsg(scrn->scrnIndex, X_ERROR,
 			   "no Wildcat DRM node matched the configured PCI entity\n");
+		goto fail;
+	}
+	if (!drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_GET_INFO, &info) &&
+	    (info.features2 & DRM_WILDCAT_FEATURE2_DUAL_HEAD)) {
+		xf86DrvMsg(scrn->scrnIndex, X_ERROR,
+			   "dual_head=1 requires Driver \"modesetting\" with "
+			   "Option \"AccelMethod\" \"none\"; the wildcat DDX "
+			   "requires the single-head engine ABI\n");
 		goto fail;
 	}
 

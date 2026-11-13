@@ -34,3 +34,8 @@ widgets and modeless dialogs, a virtual million-row table model, a real
 The measured decisions, perf attribution, and accepted kernel scanout byte-
 conversion optimization are recorded in
 [`../docs/05-2d-engine.md`](../docs/05-2d-engine.md) section 5.17.
+
+With kernel `dual_head=1` (ABI 1.113 feature `DUAL_HEAD`), use Xorg's
+`modesetting` driver and `Option "AccelMethod" "none"`. The Wildcat DDX refuses
+this topology before setting up its single-head engine and presentation paths.
+Dual head is 2D-only; software GL rendering is available through modesetting.
