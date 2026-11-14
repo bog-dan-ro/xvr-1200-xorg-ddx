@@ -640,7 +640,12 @@ Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
 	    RegionNumRects(&copy) > 8) {
 		/* Bound fragmentation without crossing the caller's clip box. */
 		RegionEmpty(&wc->present_valid);
-		RegionCopy(&copy, &requested);
+		if (!RegionCopy(&copy, &requested)) {
+			RegionUninit(&copy);
+			RegionUninit(&requested);
+			return wildcat_x11_copy_rect(destination, sx, sy, dx, dy,
+						    width, height);
+		}
 	}
 	boxes = RegionRects(&copy);
 	count = RegionNumRects(&copy);
@@ -655,7 +660,8 @@ Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
 		copied += (uint64_t)w * h;
 	}
 	if (ok) {
-		RegionUnion(&wc->present_valid, &wc->present_valid, &requested);
+		if (!RegionUnion(&wc->present_valid, &wc->present_valid, &requested))
+			RegionEmpty(&wc->present_valid);
 		RegionUnion(&wc->native_valid, &wc->native_valid, &requested);
 		RegionUnion(&wc->hardware_valid, &wc->hardware_valid, &requested);
 		wc->present_requested_pixels += (uint64_t)width * height;
