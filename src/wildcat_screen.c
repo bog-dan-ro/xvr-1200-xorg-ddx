@@ -87,6 +87,8 @@ Bool wildcat_flush_damage(ScreenPtr screen)
 	}
 	wc->dirty_calls++;
 	wc->dirty_rects += count;
+	if (wc->x11_initialized)
+		RegionEmpty(&wc->present_valid);
 	ret = wildcat_dirty_submit(&wc->dev, &wc->front, rects, count);
 	free(rects);
 	if (ret) {
@@ -165,6 +167,12 @@ static Bool wildcat_close_screen(ScreenPtr screen)
 		return TRUE;
 	wc->closing = TRUE;
 	wildcat_flush_damage(screen);
+	if (wc->x11_initialized)
+		xf86DrvMsg(scrn->scrnIndex, X_INFO,
+			   "Presentation area: %" PRIu64 " requested, %" PRIu64
+			   " copied, %" PRIu64 " skipped pixels\n",
+			   wc->present_requested_pixels, wc->present_copied_pixels,
+			   wc->present_skipped_pixels);
 	wildcat_present_fini(screen);
 	wildcat_dri2_fini(screen);
 	if (wc->damage) {

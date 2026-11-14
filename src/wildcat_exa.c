@@ -77,6 +77,8 @@ void wildcat_exa_claim_scanout(struct wildcat_screen *wc, ScreenPtr screen)
 
 	if (!wc || !wc->hardware_valid_initialized)
 		return;
+	if (wc->x11_initialized)
+		RegionEmpty(&wc->present_valid);
 	RegionInit(&all, &box, 1);
 	RegionUnion(&wc->hardware_valid, &wc->hardware_valid, &all);
 	RegionUninit(&all);
@@ -95,6 +97,8 @@ static void wildcat_exa_record_hardware(struct wildcat_screen *wc,
 
 	if (!wc->hardware_valid_initialized)
 		return;
+	if (wc->x11_initialized)
+		RegionEmpty(&wc->present_valid);
 	RegionInit(&one, &box, 1);
 	RegionUnion(&wc->hardware_valid, &wc->hardware_valid, &one);
 	RegionUninit(&one);

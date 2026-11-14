@@ -80,6 +80,8 @@ Bool wildcat_x11_materialize(ScreenPtr screen, Bool revoke)
 
 	if (!wc->x11_initialized || wc->x11_materializing || !wc->master)
 		return TRUE;
+	if (revoke)
+		RegionEmpty(&wc->present_valid);
 	wc->x11_materializing = TRUE;
 	for (entry = wc->x11_clients; entry; entry = entry->next) {
 		struct drm_wildcat_x11 query = {
@@ -180,6 +182,7 @@ static void post_validate_tree(WindowPtr parent, WindowPtr child, VTKind kind)
 	ScreenPtr screen = (parent ? parent : child)->drawable.pScreen;
 	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
 
+	RegionEmpty(&wc->present_valid);
 	screen->PostValidateTree = wc->post_validate_tree;
 	if (screen->PostValidateTree)
 		screen->PostValidateTree(parent, child, kind);
@@ -339,6 +342,8 @@ Bool wildcat_x11_init(ScreenPtr screen)
 	wildcat_x11_resource = CreateNewResourceType(delete_client, "WildcatClient");
 	if (!wildcat_x11_resource)
 		return FALSE;
+	wc->snapshot_damage_supported = info.abi_minor >= 114;
+	RegionInit(&wc->present_valid, NullBox, 0);
 	RegionInit(&wc->native_valid, NullBox, 0);
 	if (!dixRegisterPrivateKey(&wildcat_gc_key, PRIVATE_GC,
 				  sizeof(struct wildcat_gc)))
@@ -383,6 +388,7 @@ void wildcat_x11_fini(ScreenPtr screen)
 	screen->PaintWindow = wc->paint_window;
 	screen->SetWindowPixmap = wc->set_window_pixmap;
 	screen->CreateGC = wc->create_gc;
+	RegionUninit(&wc->present_valid);
 	RegionUninit(&wc->native_valid);
 	wc->x11_initialized = FALSE;
 }
@@ -396,7 +402,8 @@ static Bool snapshot(PixmapPtr pixmap, struct drm_wildcat_snapshot *req)
 		return FALSE;
 	memset(req, 0, sizeof(*req));
 	req->size = sizeof(*req);
-	req->op = DRM_WILDCAT_SNAPSHOT_BIND;
+	req->op = wc->snapshot_damage_supported ?
+		DRM_WILDCAT_SNAPSHOT_BIND_DAMAGE : DRM_WILDCAT_SNAPSHOT_BIND;
 	req->gem_handle = bo->handle;
 	return drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_SNAPSHOT, req) == 0 &&
 	       req->width >= bo->width && req->height >= bo->height;
@@ -470,12 +477,15 @@ Bool wildcat_x11_prepare_copy(PixmapPtr source, PixmapPtr destination,
 		wc->native_copy_address = snap.tex_address;
 		wc->native_copy_width = snap.width;
 		wc->native_copy_height = snap.height;
+		wc->native_copy_serial = snap.flags;
+		wc->native_copy_previous = snap.grants;
+		memcpy(wc->native_copy_damage, snap.reserved, sizeof(snap.reserved));
 	}
 	wc->native_copy_source = source;
 	return TRUE;
 }
 
-Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
+static Bool wildcat_x11_copy_rect(PixmapPtr destination, int sx, int sy, int dx, int dy,
 		      int width, int height)
 {
 	ScreenPtr screen = destination->drawable.pScreen;
@@ -574,7 +584,90 @@ Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
 	RegionUnion(&wc->hardware_valid, &wc->hardware_valid, &region);
 	RegionUninit(&region);
 	wc->copy_hw_calls++;
+	wc->present_copied_pixels += (uint64_t)width * height;
 	return TRUE;
+}
+
+/* A cache entry describes a preserved destination region for one imported
+ * backing, serial and translation. Damage is meaningful only along that exact
+ * lineage. Clip boxes still come exclusively from miDoCopy/EXA. */
+Bool wildcat_x11_copy(PixmapPtr destination, int sx, int sy, int dx, int dy,
+                      int width, int height)
+{
+	ScreenPtr screen = destination->drawable.pScreen;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct wildcat_bo *bo = wildcat_pixmap_get_bo(wc->native_copy_source);
+	BoxRec box = {dx, dy, dx + width, dy + height};
+	RegionRec requested, copy;
+	BoxPtr boxes;
+	int count, i;
+	Bool ok = TRUE;
+	uint64_t copied = 0;
+
+	if (!wildcat_flush_damage(screen))
+		return FALSE;
+	if (wc->native_copy_exclusive || !wc->snapshot_damage_supported ||
+	    !wc->native_copy_serial || !bo) {
+		RegionEmpty(&wc->present_valid);
+		return wildcat_x11_copy_rect(destination, sx, sy, dx, dy, width, height);
+	}
+	if (width <= 0 || height <= 0)
+		return FALSE;
+	if (wc->present_address != wc->native_copy_address ||
+	    wc->present_handle != bo->handle ||
+	    wc->present_dx != dx - sx || wc->present_dy != dy - sy ||
+	    (wc->present_serial != wc->native_copy_serial &&
+	     wc->present_serial != wc->native_copy_previous)) {
+		RegionEmpty(&wc->present_valid);
+	} else if (wc->present_serial != wc->native_copy_serial) {
+		const uint32_t *b = wc->native_copy_damage;
+		BoxRec dirty = {b[0] + dx - sx, b[1] + dy - sy,
+			       b[0] + b[2] + dx - sx, b[1] + b[3] + dy - sy};
+		RegionRec damage;
+
+		RegionInit(&damage, &dirty, 1);
+		RegionSubtract(&wc->present_valid, &wc->present_valid, &damage);
+		RegionUninit(&damage);
+	}
+	wc->present_address = wc->native_copy_address;
+	wc->present_handle = bo->handle;
+	wc->present_serial = wc->native_copy_serial;
+	wc->present_dx = dx - sx;
+	wc->present_dy = dy - sy;
+	RegionInit(&requested, &box, 1);
+	RegionInit(&copy, NullBox, 0);
+	if (!RegionSubtract(&copy, &requested, &wc->present_valid) ||
+	    RegionNumRects(&copy) > 8) {
+		/* Bound fragmentation without crossing the caller's clip box. */
+		RegionEmpty(&wc->present_valid);
+		RegionCopy(&copy, &requested);
+	}
+	boxes = RegionRects(&copy);
+	count = RegionNumRects(&copy);
+	for (i = 0; i < count; i++) {
+		int w = boxes[i].x2 - boxes[i].x1, h = boxes[i].y2 - boxes[i].y1;
+		if (!wildcat_x11_copy_rect(destination,
+			boxes[i].x1 + sx - dx, boxes[i].y1 + sy - dy,
+			boxes[i].x1, boxes[i].y1, w, h)) {
+			ok = FALSE;
+			break;
+		}
+		copied += (uint64_t)w * h;
+	}
+	if (ok) {
+		RegionUnion(&wc->present_valid, &wc->present_valid, &requested);
+		RegionUnion(&wc->native_valid, &wc->native_valid, &requested);
+		RegionUnion(&wc->hardware_valid, &wc->hardware_valid, &requested);
+		wc->present_requested_pixels += (uint64_t)width * height;
+		wc->present_skipped_pixels += (uint64_t)width * height - copied;
+		if (RegionNumRects(&wc->present_valid) > 64)
+			RegionEmpty(&wc->present_valid);
+	} else {
+		RegionEmpty(&wc->present_valid);
+	}
+	RegionUninit(&copy);
+	RegionUninit(&requested);
+	return ok;
 }
 
 /* The root is pinned system memory in EXA's mixed-pixmap policy. EXA never

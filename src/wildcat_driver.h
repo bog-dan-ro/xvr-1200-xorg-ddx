@@ -126,6 +126,12 @@ struct wildcat_screen {
 	uint32_t native_copy_address;
 	uint32_t native_copy_width, native_copy_height;
 	Bool native_copy_exclusive;
+	Bool snapshot_damage_supported;
+	uint32_t native_copy_serial, native_copy_previous, native_copy_damage[4];
+	uint32_t present_address, present_handle, present_serial;
+	int present_dx, present_dy;
+	RegionRec present_valid;
+	uint64_t present_requested_pixels, present_copied_pixels, present_skipped_pixels;
 	ClipNotifyProcPtr clip_notify;
 	PostValidateTreeProcPtr post_validate_tree;
 	DestroyWindowProcPtr destroy_window;
