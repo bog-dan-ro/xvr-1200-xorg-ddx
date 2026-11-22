@@ -314,6 +314,14 @@ Bool wildcat_screen_init(ScreenPtr screen, int argc, char **argv)
 
 	(void)argc;
 	(void)argv;
+	/*
+	 * A server regeneration (the last client disconnecting) runs CloseScreen
+	 * and then ScreenInit again on the same ScrnInfo.  CloseScreen's flag
+	 * would otherwise outlive it, and the new screen would never grant a
+	 * fullscreen GL client exclusivity, accept a Present flip, or flush its
+	 * damage when leaving the VT.
+	 */
+	wc->closing = FALSE;
 	scrn->pScreen = screen;
 	if (!wildcat_set_master(scrn))
 		return FALSE;
