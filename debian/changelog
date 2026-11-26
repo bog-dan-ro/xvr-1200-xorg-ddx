@@ -1,3 +1,13 @@
+xserver-xorg-video-xvr-1200 (0.1.7-1) unstable; urgency=medium
+
+  * Clear the closing flag when a regenerated screen initializes. After a
+    server regeneration (the last client disconnecting) the new screen kept
+    the flag, so fullscreen GL clients were never granted exclusivity,
+    Present refused every flip, and leaving the VT skipped the final damage
+    flush.
+
+ -- BogDan Vatra <bogdan@kde.org>  Thu, 26 Nov 2026 12:00:00 +0200
+
 xserver-xorg-video-xvr-1200 (0.1.6-1) unstable; urgency=medium
 
   * Compose bounded presentation damage and retain full-copy fallback.
