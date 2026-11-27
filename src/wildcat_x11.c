@@ -3,14 +3,17 @@
 
 #include <endian.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <xf86drm.h>
 #include <wildcat_drm.h>
 #include <wildcat/wildcat_3d_client.h>
 
+#include "client.h"
 #include "dixstruct.h"
 #include "resource.h"
+#include "selection.h"
 #include "windowstr.h"
 #include "gcstruct.h"
 #include "mi.h"
@@ -20,8 +23,10 @@ struct wildcat_x11_client {
 	struct wildcat_screen *wc;
 	XID resource;
 	int client_index;
+	pid_t pid;
 	uint32_t cookie;
 	WindowPtr granted_window;
+	Bool suspended;
 };
 
 static RESTYPE wildcat_x11_resource;
@@ -64,6 +69,33 @@ static int find_window(WindowPtr window, void *data)
 		return WT_STOPWALKING;
 	}
 	return WT_WALKCHILDREN;
+}
+
+static Bool same_client(const struct wildcat_x11_client *entry, ClientPtr client)
+{
+	return client && (entry->client_index == client->index ||
+			  (entry->pid > 0 && entry->pid == GetClientPid(client)));
+}
+
+static int find_viewable_window(WindowPtr window, void *data)
+{
+	const struct wildcat_x11_client *entry = data;
+	ClientPtr owner = clients[CLIENT_ID(window->drawable.id)];
+
+	return window->viewable && same_client(entry, owner) ?
+		WT_STOPWALKING : WT_WALKCHILDREN;
+}
+
+static Bool compositor_has_competitor(ScreenPtr screen, ClientPtr compositor)
+{
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	struct wildcat_x11_client *entry;
+
+	for (entry = wc->x11_clients; entry; entry = entry->next)
+		if (!same_client(entry, compositor) &&
+		    WalkTree(screen, find_viewable_window, entry) == WT_STOPWALKING)
+			return TRUE;
+	return FALSE;
 }
 
 /* Only actual X reads/writes pay readback. A normal native Present leaves the
@@ -134,25 +166,70 @@ void wildcat_x11_update(ScreenPtr screen)
 {
 	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
 	struct wildcat_x11_client *entry;
+	Selection *selection;
+	ClientPtr compositor = NULL;
+	Bool suspend_compositor = FALSE;
 
 	if (!wc->x11_initialized || !wc->master || wc->closing)
 		return;
+	if (wc->x11_suspend_supported &&
+	    dixLookupSelection(&selection, wc->compositor_selection,
+			       serverClient, DixReadAccess) == Success) {
+		compositor = selection->client;
+		if (compositor)
+			suspend_compositor = compositor_has_competitor(screen, compositor);
+	}
 	for (entry = wc->x11_clients; entry; entry = entry->next) {
 		WindowPtr previous = entry->granted_window;
+		Bool suspend;
 
 		entry->granted_window = NULL;
 		if (wc->scanout_direct)
 			WalkTree(screen, find_window, entry);
+		/* The output can cover the root while redirected GL clients
+		 * are visible. They need IMAGE1 for their own frames. */
+		suspend = suspend_compositor && same_client(entry, compositor);
+		if (suspend != entry->suspended) {
+			uint32_t op = suspend ? DRM_WILDCAT_X11_SUSPEND :
+						DRM_WILDCAT_X11_RESUME;
+
+			if ((suspend && previous &&
+			     !wildcat_x11_materialize(screen, FALSE)) ||
+			    control(wc, op, entry->cookie)) {
+				entry->granted_window = previous;
+				continue;
+			}
+			entry->suspended = suspend;
+		}
+		if (suspend) {
+			entry->granted_window = NULL;
+			continue;
+		}
 		if (previous == entry->granted_window)
 			continue;
 		if (previous) {
-			if (!wildcat_x11_materialize(screen, FALSE))
+			if (!wildcat_x11_materialize(screen, FALSE) ||
+			    (control(wc, DRM_WILDCAT_X11_REVOKE, entry->cookie) &&
+			     errno != ENOENT)) {
+				entry->granted_window = previous;
 				continue;
-			(void)control(wc, DRM_WILDCAT_X11_REVOKE, entry->cookie);
+			}
 		}
-		if (entry->granted_window)
-			(void)control(wc, DRM_WILDCAT_X11_GRANT, entry->cookie);
+		if (entry->granted_window &&
+		    control(wc, DRM_WILDCAT_X11_GRANT, entry->cookie))
+			entry->granted_window = NULL;
 	}
+}
+
+static void selection_changed(CallbackListPtr *callbacks, void *data, void *call)
+{
+	ScreenPtr screen = data;
+	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
+	const SelectionInfoRec *info = call;
+
+	if (info->kind == SelectionSetOwner &&
+	    info->selection->selection == wc->compositor_selection)
+		wildcat_x11_update(screen);
 }
 
 static void clip_notify(WindowPtr window, int dx, int dy)
@@ -286,15 +363,17 @@ static int delete_client(void *value, XID id)
 {
 	struct wildcat_x11_client *entry = value;
 	struct wildcat_x11_client **link = &entry->wc->x11_clients;
+	ScreenPtr screen = entry->wc->scrn->pScreen;
 
 	(void)id;
-	(void)wildcat_x11_materialize(entry->wc->scrn->pScreen, FALSE);
+	(void)wildcat_x11_materialize(screen, FALSE);
 	(void)control(entry->wc, DRM_WILDCAT_X11_REVOKE, entry->cookie);
 	while (*link && *link != entry)
 		link = &(*link)->next;
 	if (*link)
 		*link = entry->next;
 	free(entry);
+	wildcat_x11_update(screen);
 	return Success;
 }
 
@@ -318,6 +397,7 @@ Bool wildcat_x11_register(ScreenPtr screen, ClientPtr client, int fd)
 	entry->wc = wc;
 	entry->cookie = req.cookie;
 	entry->client_index = client->index;
+	entry->pid = GetClientPid(client);
 	entry->resource = FakeClientID(client->index);
 	if (!AddResource(entry->resource, wildcat_x11_resource, entry)) {
 		return FALSE;
@@ -332,6 +412,7 @@ Bool wildcat_x11_init(ScreenPtr screen)
 {
 	struct wildcat_screen *wc = WILDCATPTR(xf86ScreenToScrn(screen));
 	struct drm_wildcat_get_info info = {.size = sizeof(info)};
+	char selection_name[32];
 
 	if (drmIoctl(wc->dev.fd, DRM_IOCTL_WILDCAT_GET_INFO, &info) ||
 	    info.abi_major != 1 || info.abi_minor < 107) {
@@ -342,12 +423,19 @@ Bool wildcat_x11_init(ScreenPtr screen)
 	wildcat_x11_resource = CreateNewResourceType(delete_client, "WildcatClient");
 	if (!wildcat_x11_resource)
 		return FALSE;
-	wc->snapshot_damage_supported = info.abi_minor >= 114;
-	RegionInit(&wc->present_valid, NullBox, 0);
-	RegionInit(&wc->native_valid, NullBox, 0);
 	if (!dixRegisterPrivateKey(&wildcat_gc_key, PRIVATE_GC,
 				  sizeof(struct wildcat_gc)))
 		return FALSE;
+	snprintf(selection_name, sizeof(selection_name), "_NET_WM_CM_S%d",
+		 screen->myNum);
+	wc->compositor_selection = MakeAtom(selection_name, strlen(selection_name), TRUE);
+	if (!wc->compositor_selection ||
+	    !AddCallback(&SelectionCallback, selection_changed, screen))
+		return FALSE;
+	wc->snapshot_damage_supported = info.abi_minor >= 114;
+	wc->x11_suspend_supported = info.abi_minor >= 116;
+	RegionInit(&wc->present_valid, NullBox, 0);
+	RegionInit(&wc->native_valid, NullBox, 0);
 	wc->create_gc = screen->CreateGC;
 	screen->CreateGC = create_gc;
 	wc->clip_notify = screen->ClipNotify;
@@ -376,6 +464,7 @@ void wildcat_x11_fini(ScreenPtr screen)
 
 	if (!wc->x11_initialized)
 		return;
+	DeleteCallback(&SelectionCallback, selection_changed, screen);
 	(void)wildcat_x11_materialize(screen, TRUE);
 	while (wc->x11_clients)
 		FreeResource(wc->x11_clients->resource, RT_NONE);

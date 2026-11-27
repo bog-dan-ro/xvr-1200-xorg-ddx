@@ -119,8 +119,10 @@ struct wildcat_screen {
 	 */
 	Bool scanout_direct;
 	struct wildcat_x11_client *x11_clients;
+	Atom compositor_selection;
 	Bool x11_initialized;
 	Bool x11_materializing;
+	Bool x11_suspend_supported;
 	RegionRec native_valid;
 	PixmapPtr native_copy_source;
 	uint32_t native_copy_address;
