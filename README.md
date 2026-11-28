@@ -3,6 +3,8 @@
 Out-of-tree Xorg DDX for Sun XVR-1200 / 3Dlabs Wildcat 4, using EXA with
 DRI3/Present on the existing Wildcat DRM/KMS uAPI.
 
+Report all XVR-1200 Xorg driver issues in the [Sun issue tracker](https://github.com/bog-dan-ro/sun/issues).
+
 This repository will contain all DDX source, the X-independent `libwildcat`
 BO/submission wrapper, native Blade microbenchmarks, the deterministic Qt6/X11
 workload, trace parsers, and regression tests.  Source is maintained here;
