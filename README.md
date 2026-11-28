@@ -13,10 +13,10 @@ xrestop 0.6.  Their prescribed smoke, capability-snapshot, and resource-leak
 roles are documented in Phase 2.3 of the plan; x11perf is not an application
 performance metric.
 
-The evidence-backed phased plan and current capability matrix are in
-[`../docs/13-linux-reference-drivers.md`](../docs/13-linux-reference-drivers.md) section 13.7.
-Durable logs and measurement reports stay under the parent project's
-`docs/` tree.
+The implementation starts in the [driver entry point](src/wildcat_driver.c) and
+the [libwildcat API header](include/wildcat/wildcat.h). The parent project's
+*The Linux reference stack* chapter, section 13.7, records the phased plan and
+capability matrix.
 
 Defaults (no `xorg.conf` needed): Xorg autoconfiguration loads this driver
 through the installed `xorg.conf.d/10-wildcat.conf` OutputClass (it matches the
@@ -31,9 +31,13 @@ Solid and Copy engine hooks remain opt-in (`Option "AccelUpload"`,
 performance gate against the DirtyFB path.  The complex Qt6 workload covers
 widgets and modeless dialogs, a virtual million-row table model, a real
 100,000-item `QGraphicsScene`, scrolling, resizing, and mixed interaction.
-The measured decisions, perf attribution, and accepted kernel scanout byte-
-conversion optimization are recorded in
-[`../docs/05-2d-engine.md`](../docs/05-2d-engine.md) section 5.17.
+
+In the measured classic EXA comparison, the mixed Qt sample took 4.894 s with
+the shadow path and 5.361 s with the engine hooks enabled. Scanout upload was
+the largest driver hotspot in the copy regression profile. Use the
+[complex Qt6 comparison script](tests/xorg/run_phase4_complex.sh) to run the
+workload. Section 5.17 of the parent project's *The 2D engine* records the
+measurements and the kernel scanout byte-conversion optimization.
 
 With kernel `dual_head=1` (ABI 1.113 feature `DUAL_HEAD`), use Xorg's
 `modesetting` driver and `Option "AccelMethod" "none"`. The Wildcat DDX refuses
