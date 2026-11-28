@@ -1,3 +1,11 @@
+xserver-xorg-video-xvr-1200 (0.1.8-1) unstable; urgency=medium
+
+  * Yield compositor scanout while another GLX window is visible, using
+    the display-lease suspend of DRM ABI 1.116.
+  * Build-Depend on xvr-1200-drm-dev (>= 1.117).
+
+ -- BogDan Vatra <bogdan@kde.org>  Sat, 28 Nov 2026 13:12:21 +0200
+
 xserver-xorg-video-xvr-1200 (0.1.7-1) unstable; urgency=medium
 
   * Clear the closing flag when a regenerated screen initializes. After a
