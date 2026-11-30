@@ -144,6 +144,9 @@ static Bool wildcat_create_screen_resources(ScreenPtr screen)
 				  screen, root);
 	if (!wc->damage)
 		return FALSE;
+	/* A native CopyArea flushes older shadow damage before drawing. Publish
+	 * its own damage only once the copy has claimed the destination. */
+	DamageSetReportAfterOp(wc->damage, TRUE);
 	DamageRegister(&root->drawable, wc->damage);
 
 	full = (struct wildcat_rect) {
