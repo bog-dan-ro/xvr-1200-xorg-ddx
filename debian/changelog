@@ -1,3 +1,11 @@
+xserver-xorg-video-xvr-1200 (0.1.9-1) unstable; urgency=medium
+
+  * Report shadow damage only after a native CopyArea has completed
+    (DamageSetReportAfterOp), so the copy's own damage is published once it
+    has claimed the destination.
+
+ -- BogDan Vatra <bogdan@kde.org>  Tue, 01 Dec 2026 12:58:58 +0200
+
 xserver-xorg-video-xvr-1200 (0.1.8-1) unstable; urgency=medium
 
   * Yield compositor scanout while another GLX window is visible, using
